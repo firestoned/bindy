@@ -486,7 +486,6 @@ spec:
                           bindcar's own default (60s); `0` disables reloading. Rotation needs no
                           restart, which matters because restarting the sidecar restarts the BIND9
                           operand beside it.
-                        format: uint64
                         minimum: 0.0
                         nullable: true
                         type: integer
@@ -994,7 +993,6 @@ spec:
                               bindcar's own default (60s); `0` disables reloading. Rotation needs no
                               restart, which matters because restarting the sidecar restarts the BIND9
                               operand beside it.
-                            format: uint64
                             minimum: 0.0
                             nullable: true
                             type: integer
@@ -1359,7 +1357,6 @@ spec:
                               **Important**: Higher values significantly impact query performance.
 
                               Default: `0` (per RFC 9276 recommendation)
-                            format: uint32
                             minimum: 0.0
                             nullable: true
                             type: integer
@@ -1493,7 +1490,6 @@ spec:
                           Rendered as BIND9's `rate-limit { responses-per-second N; }`. When unset,
                           a conservative default of `15` is applied (RRL is on by default). Set to
                           `0` to disable RRL entirely; no `rate-limit` block is emitted.
-                        format: uint32
                         minimum: 0.0
                         nullable: true
                         type: integer
@@ -3577,7 +3573,6 @@ spec:
                       a historical count for compliance and audit purposes.
 
                       Example: `5` (key has been rotated 5 times)
-                    format: uint32
                     minimum: 0.0
                     type: integer
                 required:

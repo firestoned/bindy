@@ -1065,12 +1065,14 @@ pub(crate) fn build_tokenreview_cluster_role_binding(
 
 /// Build a single CRD from a Rust type, ensuring `storage: true` and `served: true`.
 ///
-/// Mirrors the logic in `src/bin/crdgen.rs` so bootstrap and crdgen stay in sync.
+/// Mirrors the logic in `src/bin/crdgen.rs` so bootstrap and crdgen stay in sync:
+/// both start from [`bindy_api::crd_schema::generated_crd`], which drops the
+/// schema formats the API server does not recognise.
 ///
 /// # Errors
 /// As [`mark_storage_version`].
 pub(crate) fn build_crd<T: CustomResourceExt>() -> Result<CustomResourceDefinition> {
-    mark_storage_version(T::crd())
+    mark_storage_version(bindy_api::crd_schema::generated_crd::<T>())
 }
 
 /// Mark the first version of `crd` as `served: true` and `storage: true`.

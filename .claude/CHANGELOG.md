@@ -1,3 +1,25 @@
+## [2026-11-14 10:00] - CRDs carry no schema format the API server drops
+
+**Author:** Erick Bourgeois
+
+### Fixed
+- `crates/bindy-api/src/crd_schema.rs` (new): `generated_crd::<T>()` is `T::crd()` with every `format` the API server does not recognise removed (`strip_unsupported_formats`, `strip_unsupported_schema_formats`, `is_supported_string_format`). The keep rules mirror apiextensions-apiserver's `validation/formats.go`: integers keep `int32`/`int64`, numbers `float`/`double`, strings (and untyped schemas) the 26 Kubernetes names compared with dashes removed; any other type loses its format. `all_crds()` lists every shipped CRD in `crdgen` order.
+- `crates/bindy-api/src/bin/crdgen.rs`, `crates/bindy-api/src/bin/crddoc.rs`, `crates/bindy-bootstrap/src/bootstrap.rs` (`build_crd`): all start from `generated_crd`, so `deploy/operator/crds/`, `deploy/crds.yaml`, `deploy/install.yaml`, the API reference and `bindy bootstrap` agree.
+- `deploy/operator/crds/{bind9clusters,bind9instances,clusterbind9providers,dnszones}.crd.yaml`: regenerated; the only change is 12 removed `format: uint32`/`format: uint64` lines.
+
+### Tests
+- `crates/bindy-api/src/crd_schema_tests.rs` (new): `integer_formats_keep_only_int32_and_int64`, `number_formats_keep_only_float_and_double`, `string_formats_keep_the_kubernetes_set`, `other_types_lose_any_format`, `nested_schemas_are_cleaned_and_a_property_named_format_stays`, and the guard `no_shipped_crd_carries_an_unsupported_format` (red before the strip was wired in: it listed the twelve `uint32`/`uint64` fields).
+
+### Why
+`schemars` names Rust's unsigned integers `uint8` to `uint64`. Kubernetes knows none of them: it drops them from the stored schema, so they validated nothing, and `kubectl apply` warns `unrecognized format "uint64"` whenever an apply introduces one. The bounds (`minimum: 0`) are separate keywords and stay. Same fix as banlieue's `crdgen_support`.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+- Re-applying the CRDs removes the ignored formats; nothing validates differently.
+
 ## [2026-10-27 10:00] - Release assets missing from v0.8.1 and v0.8.2: Windows build fixed, every build now builds macOS and Windows
 
 **Author:** Erick Bourgeois
