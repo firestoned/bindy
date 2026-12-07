@@ -27,7 +27,7 @@ library versions stamped from `Cargo.lock` at build time.
 
 | Surface | Algorithms | Quantum exposure | Posture |
 |---------|------------|------------------|---------|
-| DNSSEC signing (`dnssec-policy` rendered into `named.conf`; executed by BIND9) | ECDSAP256SHA256 (default), ECDSAP384SHA384, RSASHA256 | Signature forgery after a CRQC exists; no HNDL | Blocked upstream (IETF dnsop, BIND9). Bindy stays algorithm-agile: the CRD passes the algorithm mnemonic through, and the rotation machinery from DNSSEC zone signing handles a future algorithm rollover. Watch item, revisited every 6 months |
+| DNSSEC signing (`dnssec-policy` rendered into `named.conf`; executed by BIND9) | ECDSAP256SHA256 (default), ECDSAP384SHA384, RSASHA256 | Signature forgery after a CRQC exists; no HNDL | BIND 9.21.28 (development line, built against OpenSSL 3.5+) signs with ML-DSA-44, DNSSEC algorithm 18; no stable BIND release does yet (the 9.20 backport is a draft), and bindy's default image is 9.18. Bindy stays algorithm-agile: the CRD passes the algorithm through, and the rotation machinery from DNSSEC zone signing handles the rollover. Opt-in, experimental ML-DSA-44 support is planned in roadmap 28 Phase 3. Larger classical algorithms (ECDSAP384SHA384, ED448) add no quantum resistance |
 | TSIG / RNDC authentication | HMAC-SHA256 (default); SHA-1 through SHA-512 configurable | Symmetric: PQ-safe with a 256-bit secret | Keep. HMAC-SHA1/SHA-224 deprecation is roadmap 28 Phase 1 |
 | Control-plane TLS (operator to bindcar, operator to Kubernetes API) | TLS 1.3/1.2, X25519 or ECDHE P-256 key exchange (rustls, ring provider) | **HNDL-exposed**: TSIG secrets and zone data transit these channels | Hybrid `X25519MLKEM768` key exchange is roadmap 28 Phase 2; it requires a crypto-provider decision (ring has no ML-KEM) coordinated with bindcar |
 | In-mesh mTLS (Linkerd) | Set by the mesh | HNDL applies to meshed hops | Environment concern: current Linkerd releases support hybrid post-quantum key exchange; verify it in your mesh profile |
@@ -58,9 +58,12 @@ jq '[.components[] | select(.type == "cryptographic-asset")
   curation duty is documented in `cbom/README.md`, and the quality gate
   fails a build whose lockfile no longer matches the template's crypto
   dependencies.
-- No PQC DNSSEC support is claimed or shipped: nothing is standardized
-  upstream yet. Bindy's commitment is to not be the bottleneck when BIND9
-  ships it.
+- No PQC DNSSEC support is claimed or shipped yet. ML-DSA-44 for DNSSEC
+  is an Internet-Draft (`draft-westerbaan-dnssec-mldsa`, algorithm 18) and
+  is only in BIND's unstable 9.21 line. Few public validators accept it, so
+  a zone signed only with algorithm 18 validates as insecure for most
+  resolvers today. Bindy will support it as an opt-in after an ADR and an
+  end-to-end proof (roadmap 28 Phase 3).
 
 ## Timeline anchors
 
@@ -69,4 +72,5 @@ jq '[.components[] | select(.type == "cryptographic-asset")
 | 2024-08 | FIPS 203 (ML-KEM), 204 (ML-DSA), 205 (SLH-DSA) finalized |
 | 2030 | NIST IR 8547: 112-bit classical asymmetric algorithms deprecated |
 | 2035 | NIST IR 8547: quantum-vulnerable asymmetric algorithms disallowed |
+| 2026-09 | BIND 9.21.28 adds ML-DSA-44 DNSSEC signing and validation (algorithm 18, OpenSSL 3.5+) |
 | Every 6 months (from 2027-04) | Roadmap 28 watch-item review: IETF dnsop PQC drafts, BIND9 release notes, Sigstore PQC |

@@ -26,8 +26,8 @@ updates:
     # Group all updates together: one weekly PR for kube-ecosystem (which must
     # move as a unit) and one for everything else, instead of a PR per crate.
     groups:
-      # The kube ecosystem is tightly version-coupled: kube 4.x requires
-      # k8s-openapi 0.28, and kube-lease-manager pins a specific kube minor.
+      # The kube ecosystem is tightly version-coupled: kube 5.x requires
+      # k8s-openapi 0.29, and kube-lease-manager pins a specific kube minor.
       # Bumping any one of them alone produces two incompatible k8s-openapi
       # copies (the new one has no v1_* feature enabled), which breaks the
       # build. Group them — including majors — so they always move together

@@ -1,3 +1,47 @@
+## [2026-12-07 12:30] - Upgrade kube-rs to 5.3
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml`: `kube` and `kube-runtime` 4.2 to 5.3 (in lockstep, `unstable-runtime-stream-control` unchanged); `k8s-openapi` 0.28 to 0.29 with feature `v1_33` (0.29 dropped `v1_32`; `v1_33` is its earliest); `kube-lease-manager` 0.12 to 0.13 (0.13 is the line built on kube 5 / k8s-openapi 0.29). The bindcar comment now says that its optional `k8s-token-review` feature still pulls kube 4 and must stay off.
+- `Cargo.toml` `rust-version` and `rust-toolchain.toml`: 1.94 to 1.95. kube 5.1+ and kube-lease-manager 0.13.2 declare `rust-version = 1.95.0`.
+- `Cargo.lock`: kube family 5.3.0, k8s-openapi 0.29.0, kube-lease-manager 0.13.2, plus their transitive moves (darling 0.24, educe 0.8, pem 4, parking_lot 0.13, tower-http 0.7).
+- `deploy/operator/crds/{bind9clusters,bind9instances,clusterbind9providers}.crd.yaml`: regenerated. Description text only (the embedded core/v1 Service and image-volume docs from the 1.33 API); no schema change. `docs/src/reference/api.md` regenerates unchanged.
+- `README.md`: Rust badge and prerequisites 1.95+.
+- `.github/dependabot.yml`: kube-ecosystem group comment now names kube 5.x / k8s-openapi 0.29.
+
+### Why
+Stay on the supported kube-rs major. No bindy source change was needed: the workspace compiles against kube 5.3 as is.
+
+### Verification
+`cargo fmt --check` clean; `cargo clippy --workspace --all-targets --all-features` reports no kube-related findings; `cargo test --workspace --all-features`: 2290 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout (new operator image; CRD re-apply only refreshes descriptions)
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-07 12:00] - Roadmap 28: PQC DNSSEC unblocked by BIND9 ML-DSA-44
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.github/community/28-pqc-readiness.md`: goal and stop condition now include opt-in ML-DSA-44 DNSSEC signing. Inventory row 1 records that BIND 9.21.28 (ISC MR !12769, OpenSSL 3.5+) signs and validates with ML-DSA-44, DNSSEC algorithm 18. Phase 3 goes from a watch item to a build: 3a covers agility and a classical rehearsal, including a check of the CRD algorithm pattern against BIND's keyword. 3b adds bindcar DS and `rndc dnssec -status` fixtures for algorithm 18. 3c is the ADR, example and kind proof. 3d tracks the 9.20 backport (MR !13057, draft), image, IANA, validator and parent-zone acceptance. Non-goals, dependencies and references are amended to match.
+- `docs/src/security/pqc-readiness.md`: DNSSEC row, posture note and timeline reflect BIND 9.21.28. They also state that larger classical algorithms (ECDSAP384SHA384, ED448) add no quantum resistance.
+- `.github/community/28-pqc-readiness.md` Phase 2: records that rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider` ("no support for post-quantum algorithms"), which `crates/bindy/src/main.rs` installs. Under `clippy -D warnings` the crypto-provider ADR becomes a blocker.
+- `ROADMAPS.md`: roadmap 28 row.
+
+### Why
+The roadmap said PQC DNSSEC "does not exist upstream yet". That stopped being true when ISC merged ML-DSA-44 into BIND's development line in 2026-09.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [x] Documentation only
+- Threat-model accepted risk 8's revisit trigger ("any upstream ships PQC support") has fired for the DNSSEC surface. The re-scoping is planned in roadmap 28 Phase 3c, and no threat-model pass was made here.
+
 ## [2026-11-14 10:00] - CRDs carry no schema format the API server drops
 
 **Author:** Erick Bourgeois
