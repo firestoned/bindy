@@ -9,6 +9,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use hickory_proto::rr::rdata::tsig::TsigAlgorithm;
 use hickory_proto::rr::Name;
 use hickory_proto::rr::TSigner;
+use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use rand::Rng;
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -427,11 +428,11 @@ pub fn create_tsig_signer(key_data: &RndcKeyData) -> Result<TSigner> {
 ///
 /// ```rust,no_run
 /// use bindy_bind9::bind9::rndc::{generate_rndc_key, create_rndc_secret_with_annotations};
-/// use chrono::Utc;
+/// use k8s_openapi::jiff::Timestamp;
 /// use std::time::Duration;
 ///
 /// let key_data = generate_rndc_key();
-/// let created_at = Utc::now();
+/// let created_at = Timestamp::now();
 /// let rotate_after = Duration::from_secs(30 * 24 * 3600); // 30 days
 ///
 /// let secret = create_rndc_secret_with_annotations(
@@ -441,22 +442,23 @@ pub fn create_tsig_signer(key_data: &RndcKeyData) -> Result<TSigner> {
 ///     created_at,
 ///     Some(rotate_after),
 ///     0, // First key, not rotated yet
-/// );
+/// )?;
+/// # Ok::<(), anyhow::Error>(())
 /// ```
 ///
-/// # Panics
+/// # Errors
 ///
-/// May panic if the `rotate_after` duration cannot be converted to a chrono Duration.
-/// This should not happen for valid rotation intervals (1h - 8760h).
-#[must_use]
+/// Returns an error if `created_at + rotate_after` is past the largest
+/// instant a timestamp can hold. Valid rotation intervals (1h to 8760h)
+/// never are.
 pub fn create_rndc_secret_with_annotations(
     namespace: &str,
     name: &str,
     key_data: &RndcKeyData,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: Timestamp,
     rotate_after: Option<std::time::Duration>,
     rotation_count: u32,
-) -> k8s_openapi::api::core::v1::Secret {
+) -> Result<k8s_openapi::api::core::v1::Secret> {
     use k8s_openapi::api::core::v1::Secret;
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     use k8s_openapi::ByteString;
@@ -472,15 +474,17 @@ pub fn create_rndc_secret_with_annotations(
     let mut annotations = BTreeMap::new();
     annotations.insert(
         crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
-        created_at.to_rfc3339(),
+        created_at.to_string(),
     );
 
     // Add rotate_at annotation if rotation is enabled
     if let Some(duration) = rotate_after {
-        let rotate_at = created_at + chrono::Duration::from_std(duration).unwrap();
+        let rotate_at = created_at
+            .checked_add(SignedDuration::try_from(duration)?)
+            .context("RNDC rotate-at is past the largest representable timestamp")?;
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_ROTATE_AT.to_string(),
-            rotate_at.to_rfc3339(),
+            rotate_at.to_string(),
         );
     }
 
@@ -489,7 +493,7 @@ pub fn create_rndc_secret_with_annotations(
         rotation_count.to_string(),
     );
 
-    Secret {
+    Ok(Secret {
         metadata: ObjectMeta {
             name: Some(name.to_string()),
             namespace: Some(namespace.to_string()),
@@ -498,7 +502,7 @@ pub fn create_rndc_secret_with_annotations(
         },
         data: Some(data),
         ..Default::default()
-    }
+    })
 }
 
 /// Parse rotation tracking annotations from a Kubernetes Secret.
@@ -521,7 +525,8 @@ pub fn create_rndc_secret_with_annotations(
 ///
 /// Returns an error if:
 /// - The `created-at` annotation is missing
-/// - Any timestamp cannot be parsed as ISO 8601
+/// - Any timestamp cannot be parsed as RFC 3339 (both the `Z` form and the
+///   `+00:00` form older operator versions wrote are accepted)
 /// - The `rotation-count` annotation cannot be parsed as u32
 ///
 /// # Examples
@@ -549,26 +554,22 @@ pub fn create_rndc_secret_with_annotations(
 /// ```
 pub fn parse_rotation_annotations(
     annotations: &BTreeMap<String, String>,
-) -> Result<(
-    chrono::DateTime<chrono::Utc>,
-    Option<chrono::DateTime<chrono::Utc>>,
-    u32,
-)> {
+) -> Result<(Timestamp, Option<Timestamp>, u32)> {
     // Parse created_at (required)
     let created_at_str = annotations
         .get(crate::constants::ANNOTATION_RNDC_CREATED_AT)
         .context("Missing created-at annotation")?;
-    let created_at = chrono::DateTime::parse_from_rfc3339(created_at_str)
-        .context("Failed to parse created-at timestamp")?
-        .with_timezone(&chrono::Utc);
+    let created_at: Timestamp = created_at_str
+        .parse()
+        .context("Failed to parse created-at timestamp")?;
 
     // Parse rotate_at (optional)
     let rotate_at =
         if let Some(rotate_at_str) = annotations.get(crate::constants::ANNOTATION_RNDC_ROTATE_AT) {
             Some(
-                chrono::DateTime::parse_from_rfc3339(rotate_at_str)
-                    .context("Failed to parse rotate-at timestamp")?
-                    .with_timezone(&chrono::Utc),
+                rotate_at_str
+                    .parse::<Timestamp>()
+                    .context("Failed to parse rotate-at timestamp")?,
             )
         } else {
             None
@@ -604,23 +605,20 @@ pub fn parse_rotation_annotations(
 ///
 /// ```rust
 /// use bindy_bind9::bind9::rndc::is_rotation_due;
-/// use chrono::Utc;
+/// use k8s_openapi::jiff::{SignedDuration, Timestamp};
 ///
-/// let past_time = Utc::now() - chrono::Duration::hours(1);
-/// let now = Utc::now();
+/// let now = Timestamp::now();
+/// let past_time = now - SignedDuration::from_hours(1);
 ///
 /// assert!(is_rotation_due(Some(past_time), now)); // Rotation is due
 ///
-/// let future_time = Utc::now() + chrono::Duration::hours(1);
+/// let future_time = now + SignedDuration::from_hours(1);
 /// assert!(!is_rotation_due(Some(future_time), now)); // Not due yet
 ///
 /// assert!(!is_rotation_due(None, now)); // Rotation disabled
 /// ```
 #[must_use]
-pub fn is_rotation_due(
-    rotate_at: Option<chrono::DateTime<chrono::Utc>>,
-    now: chrono::DateTime<chrono::Utc>,
-) -> bool {
+pub fn is_rotation_due(rotate_at: Option<Timestamp>, now: Timestamp) -> bool {
     match rotate_at {
         Some(rotate_time) => rotate_time <= now,
         None => false, // No rotation scheduled

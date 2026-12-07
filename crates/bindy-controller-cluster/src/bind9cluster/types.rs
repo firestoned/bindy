@@ -40,7 +40,6 @@ pub use kube::{
 
 // Re-export common utilities
 pub use anyhow::Result;
-pub use chrono::Utc;
 pub use serde_json::json;
 pub use std::collections::BTreeMap;
 pub use std::sync::Arc;

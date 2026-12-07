@@ -243,7 +243,7 @@ where
         current.as_ref(),
         record.meta().generation,
         update,
-        &Utc::now().to_rfc3339(),
+        &bindy_controller_sdk::time::now_rfc3339(),
     ) else {
         // Status is already correct; skip the write so it cannot wake anything.
         return Ok(());

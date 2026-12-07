@@ -31,6 +31,7 @@
 //! - [`finalizers`] - Adding, removing and honouring finalizers, for both scopes
 //! - [`kube_errors`] - Classifying Kubernetes API errors by status code (404, 409)
 //! - [`metrics`] - Prometheus metrics
+//! - [`time`] - Wall-clock timestamps for status and annotations (jiff)
 //! - [`watch`] - The shared watch layer: one watch and cache per kind and namespace
 
 pub mod audit;
@@ -52,6 +53,7 @@ pub mod rrset_claim;
 pub mod rrset_conflict;
 pub mod shutdown;
 pub mod status;
+pub mod time;
 pub mod watch;
 
 #[cfg(test)]

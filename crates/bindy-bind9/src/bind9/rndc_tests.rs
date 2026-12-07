@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn test_create_rndc_secret_with_annotations_no_rotation() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
 
         let key_data = RndcKeyData {
             name: "test-instance".to_string(),
@@ -581,7 +581,7 @@ mod tests {
             secret: "dGVzdHNlY3JldA==".to_string(),
         };
 
-        let created_at = Utc::now();
+        let created_at = Timestamp::now();
         let secret = crate::bind9::rndc::create_rndc_secret_with_annotations(
             "bindy-system",
             "test-rndc-key",
@@ -589,7 +589,8 @@ mod tests {
             created_at,
             None, // No rotation
             0,
-        );
+        )
+        .expect("valid rotation interval");
 
         // Verify basic Secret structure
         assert_eq!(secret.metadata.name, Some("test-rndc-key".to_string()));
@@ -614,7 +615,7 @@ mod tests {
 
     #[test]
     fn test_create_rndc_secret_with_annotations_with_rotation() {
-        use chrono::{DateTime, Utc};
+        use k8s_openapi::jiff::Timestamp;
         use std::time::Duration;
 
         let key_data = RndcKeyData {
@@ -623,7 +624,7 @@ mod tests {
             secret: "dGVzdHNlY3JldA==".to_string(),
         };
 
-        let created_at = Utc::now();
+        let created_at = Timestamp::now();
         let rotate_after = Duration::from_secs(30 * 24 * 3600); // 30 days
         let secret = crate::bind9::rndc::create_rndc_secret_with_annotations(
             "bindy-system",
@@ -632,7 +633,8 @@ mod tests {
             created_at,
             Some(rotate_after),
             5, // Fifth rotation
-        );
+        )
+        .expect("valid rotation interval");
 
         // Verify annotations
         let annotations = secret.metadata.annotations.as_ref().unwrap();
@@ -651,30 +653,31 @@ mod tests {
             .get(crate::constants::ANNOTATION_RNDC_ROTATE_AT)
             .unwrap();
 
-        let created_parsed: DateTime<Utc> = created_str.parse().unwrap();
-        let rotate_parsed: DateTime<Utc> = rotate_str.parse().unwrap();
+        let created_parsed: Timestamp = created_str.parse().unwrap();
+        let rotate_parsed: Timestamp = rotate_str.parse().unwrap();
 
         // rotate_at should be exactly 30 days after created_at
-        let expected_rotate_at = created_parsed + chrono::Duration::seconds(30 * 24 * 3600);
+        let expected_rotate_at =
+            created_parsed + k8s_openapi::jiff::SignedDuration::from_secs(30 * 24 * 3600);
         assert_eq!(rotate_parsed, expected_rotate_at);
     }
 
     #[test]
     fn test_parse_rotation_annotations_complete() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
         use std::collections::BTreeMap;
 
-        let created_at = Utc::now();
-        let rotate_at = created_at + chrono::Duration::days(30);
+        let created_at = Timestamp::now();
+        let rotate_at = created_at + k8s_openapi::jiff::SignedDuration::from_hours(30 * 24);
 
         let mut annotations = BTreeMap::new();
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
-            created_at.to_rfc3339(),
+            created_at.to_string(),
         );
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_ROTATE_AT.to_string(),
-            rotate_at.to_rfc3339(),
+            rotate_at.to_string(),
         );
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_ROTATION_COUNT.to_string(),
@@ -685,22 +688,22 @@ mod tests {
         assert!(result.is_ok());
 
         let (parsed_created, parsed_rotate, count) = result.unwrap();
-        assert_eq!(parsed_created.to_rfc3339(), created_at.to_rfc3339());
-        assert_eq!(parsed_rotate.unwrap().to_rfc3339(), rotate_at.to_rfc3339());
+        assert_eq!(parsed_created.to_string(), created_at.to_string());
+        assert_eq!(parsed_rotate.unwrap().to_string(), rotate_at.to_string());
         assert_eq!(count, 3);
     }
 
     #[test]
     fn test_parse_rotation_annotations_no_rotation() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
         use std::collections::BTreeMap;
 
-        let created_at = Utc::now();
+        let created_at = Timestamp::now();
 
         let mut annotations = BTreeMap::new();
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
-            created_at.to_rfc3339(),
+            created_at.to_string(),
         );
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_ROTATION_COUNT.to_string(),
@@ -712,9 +715,98 @@ mod tests {
         assert!(result.is_ok());
 
         let (parsed_created, parsed_rotate, count) = result.unwrap();
-        assert_eq!(parsed_created.to_rfc3339(), created_at.to_rfc3339());
+        assert_eq!(parsed_created.to_string(), created_at.to_string());
         assert!(parsed_rotate.is_none());
         assert_eq!(count, 0);
+    }
+
+    /// Secrets annotated before the jiff move carry chrono's `+00:00` form
+    /// with a nanosecond fraction; the operator must keep reading them, or
+    /// every existing RNDC key would stop rotating after the upgrade.
+    #[test]
+    fn test_parse_rotation_annotations_reads_chrono_written_values() {
+        use k8s_openapi::jiff::Timestamp;
+        use std::collections::BTreeMap;
+
+        let mut annotations = BTreeMap::new();
+        annotations.insert(
+            crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
+            "2026-10-06T12:00:00.123456789+00:00".to_string(),
+        );
+        annotations.insert(
+            crate::constants::ANNOTATION_RNDC_ROTATE_AT.to_string(),
+            "2026-11-05T12:00:00.123456789+00:00".to_string(),
+        );
+
+        let (created, rotate, count) =
+            crate::bind9::rndc::parse_rotation_annotations(&annotations).expect("legacy values");
+        let expected_created: Timestamp = "2026-10-06T12:00:00.123456789Z".parse().unwrap();
+        let expected_rotate: Timestamp = "2026-11-05T12:00:00.123456789Z".parse().unwrap();
+        assert_eq!(created, expected_created);
+        assert_eq!(rotate, Some(expected_rotate));
+        assert_eq!(count, 0);
+    }
+
+    /// New annotations are written in UTC with a `Z` suffix and round-trip
+    /// through the parser unchanged.
+    #[test]
+    fn test_create_rndc_secret_annotations_are_utc_z_and_round_trip() {
+        use k8s_openapi::jiff::Timestamp;
+        use std::time::Duration;
+
+        let key_data = RndcKeyData {
+            name: "test-instance".to_string(),
+            algorithm: crate::crd::RndcAlgorithm::HmacSha256,
+            secret: "dGVzdHNlY3JldA==".to_string(),
+        };
+        let created_at = Timestamp::now();
+        let secret = crate::bind9::rndc::create_rndc_secret_with_annotations(
+            "bindy-system",
+            "test-rndc-key",
+            &key_data,
+            created_at,
+            Some(Duration::from_secs(3600)),
+            0,
+        )
+        .expect("valid rotation interval");
+
+        let annotations = secret.metadata.annotations.as_ref().unwrap();
+        for key in [
+            crate::constants::ANNOTATION_RNDC_CREATED_AT,
+            crate::constants::ANNOTATION_RNDC_ROTATE_AT,
+        ] {
+            assert!(
+                annotations[key].ends_with('Z'),
+                "{key}: {}",
+                annotations[key]
+            );
+        }
+        let (created, _, _) =
+            crate::bind9::rndc::parse_rotation_annotations(annotations).expect("round trip");
+        assert_eq!(created, created_at);
+    }
+
+    /// A rotation interval past what a timestamp can hold is an error, not
+    /// a panic in the reconciler.
+    #[test]
+    fn test_create_rndc_secret_rejects_an_unrepresentable_rotation_interval() {
+        use k8s_openapi::jiff::Timestamp;
+        use std::time::Duration;
+
+        let key_data = RndcKeyData {
+            name: "test-instance".to_string(),
+            algorithm: crate::crd::RndcAlgorithm::HmacSha256,
+            secret: "dGVzdHNlY3JldA==".to_string(),
+        };
+        let result = crate::bind9::rndc::create_rndc_secret_with_annotations(
+            "bindy-system",
+            "test-rndc-key",
+            &key_data,
+            Timestamp::now(),
+            Some(Duration::from_secs(u64::MAX)),
+            0,
+        );
+        assert!(result.is_err());
     }
 
     #[test]
@@ -747,13 +839,13 @@ mod tests {
 
     #[test]
     fn test_parse_rotation_annotations_invalid_count() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
         use std::collections::BTreeMap;
 
         let mut annotations = BTreeMap::new();
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
-            Utc::now().to_rfc3339(),
+            Timestamp::now().to_string(),
         );
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_ROTATION_COUNT.to_string(),
@@ -766,29 +858,29 @@ mod tests {
 
     #[test]
     fn test_is_rotation_due_past_timestamp() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
 
-        let past_time = Utc::now() - chrono::Duration::hours(1);
-        let now = Utc::now();
+        let past_time = Timestamp::now() - k8s_openapi::jiff::SignedDuration::from_hours(1);
+        let now = Timestamp::now();
 
         assert!(crate::bind9::rndc::is_rotation_due(Some(past_time), now));
     }
 
     #[test]
     fn test_is_rotation_due_future_timestamp() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
 
-        let future_time = Utc::now() + chrono::Duration::hours(1);
-        let now = Utc::now();
+        let future_time = Timestamp::now() + k8s_openapi::jiff::SignedDuration::from_hours(1);
+        let now = Timestamp::now();
 
         assert!(!crate::bind9::rndc::is_rotation_due(Some(future_time), now));
     }
 
     #[test]
     fn test_is_rotation_due_no_rotate_at() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
 
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         // No rotate_at means rotation is disabled
         assert!(!crate::bind9::rndc::is_rotation_due(None, now));
@@ -796,9 +888,9 @@ mod tests {
 
     #[test]
     fn test_is_rotation_due_exact_time() {
-        use chrono::Utc;
+        use k8s_openapi::jiff::Timestamp;
 
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         // Rotation at exactly current time should be considered due
         assert!(crate::bind9::rndc::is_rotation_due(Some(now), now));

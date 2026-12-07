@@ -145,7 +145,7 @@ pub(super) async fn update_status_from_deployment(
                     status: status.to_string(),
                     reason: Some(reason.to_string()),
                     message: Some(message),
-                    last_transition_time: Some(Utc::now().to_rfc3339()),
+                    last_transition_time: Some(bindy_controller_sdk::time::now_rfc3339()),
                 });
             }
 
@@ -171,7 +171,7 @@ pub(super) async fn update_status_from_deployment(
                 status: CONDITION_STATUS_UNKNOWN.to_string(),
                 reason: Some(REASON_NOT_READY.to_string()),
                 message: Some("Unable to determine deployment status".to_string()),
-                last_transition_time: Some(Utc::now().to_rfc3339()),
+                last_transition_time: Some(bindy_controller_sdk::time::now_rfc3339()),
             };
             update_status(
                 client,

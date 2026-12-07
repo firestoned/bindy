@@ -538,7 +538,7 @@ where
                     message: &message,
                     observed_generation: current_generation,
                     record_hash: Some(rec_ctx.current_hash),
-                    last_updated: Some(chrono::Utc::now().to_rfc3339()),
+                    last_updated: Some(bindy_controller_sdk::time::now_rfc3339()),
                     addresses: record.display_addresses(),
                     published_name: Some(record_name.to_string()),
                 },

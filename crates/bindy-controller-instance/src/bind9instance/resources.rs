@@ -644,8 +644,6 @@ async fn create_or_update_rndc_secret_with_config(
     instance: &Bind9Instance,
     config: &crate::crd::RndcKeyConfig,
 ) -> Result<String> {
-    use chrono::Utc;
-
     // Mode 1: mirror the key of the Secret secret_ref names
     if let Some(ref secret_ref) = config.secret_ref {
         return mirror_secret_ref_key(client, namespace, instance, secret_ref).await;
@@ -744,7 +742,7 @@ async fn create_or_update_rndc_secret_with_config(
     key_data.algorithm = config.algorithm.clone();
 
     // Calculate rotation timestamps if enabled
-    let created_at = Utc::now();
+    let created_at = Timestamp::now();
     let rotate_after = if config.auto_rotate {
         crate::bind9::duration::parse_duration(&config.rotate_after).ok()
     } else {
@@ -759,7 +757,7 @@ async fn create_or_update_rndc_secret_with_config(
         created_at,
         rotate_after,
         0, // Initial rotation count
-    );
+    )?;
 
     // Add owner reference (fails fast when the instance has no UID)
     let owner_ref = controller_owner_reference(instance)?;
@@ -818,22 +816,23 @@ async fn add_rotation_annotations_to_secret(
     config: &crate::crd::RndcKeyConfig,
     secret_use: &SecretUse,
 ) -> Result<()> {
-    use chrono::Utc;
     use kube::api::{Patch, PatchParams};
     use std::collections::BTreeMap;
 
-    let created_at = Utc::now();
+    let created_at = Timestamp::now();
     let rotate_after = crate::bind9::duration::parse_duration(&config.rotate_after)?;
-    let rotate_at = created_at + chrono::Duration::from_std(rotate_after)?;
+    let rotate_at = created_at
+        .checked_add(SignedDuration::try_from(rotate_after)?)
+        .context("RNDC rotate-at is past the largest representable timestamp")?;
 
     let mut annotations = BTreeMap::new();
     annotations.insert(
         crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
-        created_at.to_rfc3339(),
+        created_at.to_string(),
     );
     annotations.insert(
         crate::constants::ANNOTATION_RNDC_ROTATE_AT.to_string(),
-        rotate_at.to_rfc3339(),
+        rotate_at.to_string(),
     );
     annotations.insert(
         crate::constants::ANNOTATION_RNDC_ROTATION_COUNT.to_string(),
@@ -849,7 +848,7 @@ async fn add_rotation_annotations_to_secret(
     info!(
         "Adding rotation annotations to existing Secret {} (rotate at: {})",
         secret_name,
-        rotate_at.to_rfc3339()
+        rotate_at.to_string()
     );
 
     secret_api
@@ -888,8 +887,6 @@ pub(super) fn should_rotate_secret(
     secret: &Secret,
     config: &crate::crd::RndcKeyConfig,
 ) -> Result<bool> {
-    use chrono::Utc;
-
     // Auto-rotation must be enabled
     if !config.auto_rotate {
         return Ok(false);
@@ -904,14 +901,14 @@ pub(super) fn should_rotate_secret(
     let (created_at, rotate_at, _rotation_count) =
         crate::bind9::rndc::parse_rotation_annotations(annotations)?;
 
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     // Rate limit: Ensure at least 1 hour has passed since creation/last rotation
-    let time_since_creation = now.signed_duration_since(created_at);
-    if time_since_creation.num_hours() < crate::constants::MIN_TIME_BETWEEN_ROTATIONS_HOURS {
+    let time_since_creation = now.duration_since(created_at);
+    if time_since_creation.as_hours() < crate::constants::MIN_TIME_BETWEEN_ROTATIONS_HOURS {
         debug!(
             "Skipping rotation - Secret was created/rotated {} minutes ago (min 1 hour required)",
-            time_since_creation.num_minutes()
+            time_since_creation.as_mins()
         );
         return Ok(false);
     }
@@ -953,8 +950,6 @@ async fn rotate_rndc_secret(
     existing_secret: &Secret,
     secret_use: &SecretUse,
 ) -> Result<()> {
-    use chrono::Utc;
-
     // Parse existing rotation annotations
     let annotations = existing_secret
         .metadata
@@ -979,7 +974,7 @@ async fn rotate_rndc_secret(
     key_data.algorithm = config.algorithm.clone();
 
     // Calculate new rotation timestamps
-    let created_at = Utc::now();
+    let created_at = Timestamp::now();
     let rotate_after = crate::bind9::duration::parse_duration(&config.rotate_after)?;
 
     // Create new Secret with updated annotations and data
@@ -990,7 +985,7 @@ async fn rotate_rndc_secret(
         created_at,
         Some(rotate_after),
         new_rotation_count,
-    );
+    )?;
 
     // Preserve owner references from existing Secret
     let mut updated_secret = new_secret;
@@ -1035,7 +1030,6 @@ async fn trigger_deployment_rollout(
     namespace: &str,
     instance_name: &str,
 ) -> Result<()> {
-    use chrono::Utc;
     use serde_json::json;
 
     let deployment_api: Api<Deployment> = Api::namespaced(client.clone(), namespace);
@@ -1046,7 +1040,7 @@ async fn trigger_deployment_rollout(
             "template": {
                 "metadata": {
                     "annotations": {
-                        crate::constants::ANNOTATION_RNDC_ROTATED_AT: Utc::now().to_rfc3339()
+                        crate::constants::ANNOTATION_RNDC_ROTATED_AT: bindy_controller_sdk::time::now_rfc3339()
                     }
                 }
             }

@@ -9,9 +9,9 @@ mod tests {
         calculate_requeue_duration, resources, ROTATION_DUE_MARGIN, ROTATION_OVERDUE_RECHECK,
     };
     use crate::crd::{RndcAlgorithm, RndcKeyConfig, RndcKeyRotationStatus};
-    use chrono::Utc;
     use k8s_openapi::api::core::v1::Secret;
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+    use k8s_openapi::jiff::Timestamp;
     use std::collections::BTreeMap;
 
     // ========================================================================
@@ -37,7 +37,7 @@ mod tests {
             auto_rotate: false,
             ..rotating_config()
         };
-        let now = Utc::now();
+        let now = Timestamp::now();
         let secret = create_test_secret_with_annotations(now, None, 0);
 
         assert!(calculate_requeue_duration(&config, &secret, now).is_none());
@@ -53,12 +53,14 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(calculate_requeue_duration(&rotating_config(), &secret, Utc::now()).is_none());
+        assert!(
+            calculate_requeue_duration(&rotating_config(), &secret, Timestamp::now()).is_none()
+        );
     }
 
     #[test]
     fn test_calculate_requeue_duration_no_rotation_scheduled() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let secret = create_test_secret_with_annotations(now, None, 0);
 
         assert!(calculate_requeue_duration(&rotating_config(), &secret, now).is_none());
@@ -66,11 +68,11 @@ mod tests {
 
     #[test]
     fn test_calculate_requeue_duration_rotation_overdue() {
-        let now = Utc::now();
-        let created_at = now - chrono::Duration::hours(2);
+        let now = Timestamp::now();
+        let created_at = now - k8s_openapi::jiff::SignedDuration::from_hours(2);
         let secret = create_test_secret_with_annotations(
             created_at,
-            Some(created_at + chrono::Duration::hours(1)), // due an hour ago
+            Some(created_at + k8s_openapi::jiff::SignedDuration::from_hours(1)), // due an hour ago
             0,
         );
 
@@ -82,9 +84,9 @@ mod tests {
 
     #[test]
     fn test_calculate_requeue_duration_wakes_when_the_key_falls_due() {
-        let now = Utc::now();
-        let created_at = now - chrono::Duration::hours(2);
-        let rotate_at = now + chrono::Duration::hours(1);
+        let now = Timestamp::now();
+        let created_at = now - k8s_openapi::jiff::SignedDuration::from_hours(2);
+        let rotate_at = now + k8s_openapi::jiff::SignedDuration::from_hours(1);
         let secret = create_test_secret_with_annotations(created_at, Some(rotate_at), 0);
 
         let wake = calculate_requeue_duration(&rotating_config(), &secret, now)
@@ -101,8 +103,8 @@ mod tests {
     fn test_calculate_requeue_duration_honours_the_minimum_rotation_interval() {
         // Due in 2 minutes, but the key was created just now: rotation is held
         // back until MIN_TIME_BETWEEN_ROTATIONS_HOURS has passed.
-        let now = Utc::now();
-        let rotate_at = now + chrono::Duration::minutes(2);
+        let now = Timestamp::now();
+        let rotate_at = now + k8s_openapi::jiff::SignedDuration::from_mins(2);
         let secret = create_test_secret_with_annotations(now, Some(rotate_at), 0);
 
         let wake = calculate_requeue_duration(&rotating_config(), &secret, now)
@@ -121,15 +123,15 @@ mod tests {
     #[test]
     fn test_rotation_status_struct_creation() {
         // Given: Rotation metadata
-        let created_at = Utc::now();
-        let rotate_at = created_at + chrono::Duration::days(30);
+        let created_at = Timestamp::now();
+        let rotate_at = created_at + k8s_openapi::jiff::SignedDuration::from_hours(30 * 24);
         let rotation_count = 5;
 
         // When: Create RndcKeyRotationStatus
         let status = RndcKeyRotationStatus {
-            created_at: created_at.to_rfc3339(),
-            rotate_at: Some(rotate_at.to_rfc3339()),
-            last_rotated_at: Some(created_at.to_rfc3339()),
+            created_at: created_at.to_string(),
+            rotate_at: Some(rotate_at.to_string()),
+            last_rotated_at: Some(created_at.to_string()),
             rotation_count,
         };
 
@@ -142,11 +144,11 @@ mod tests {
     #[test]
     fn test_rotation_status_no_rotation() {
         // Given: Newly created Secret (no rotations yet)
-        let created_at = Utc::now();
+        let created_at = Timestamp::now();
 
         // When: Create RndcKeyRotationStatus for new Secret
         let status = RndcKeyRotationStatus {
-            created_at: created_at.to_rfc3339(),
+            created_at: created_at.to_string(),
             rotate_at: None,       // No rotation scheduled
             last_rotated_at: None, // Never rotated
             rotation_count: 0,
@@ -247,19 +249,19 @@ mod tests {
     // ========================================================================
 
     fn create_test_secret_with_annotations(
-        created_at: chrono::DateTime<Utc>,
-        rotate_at: Option<chrono::DateTime<Utc>>,
+        created_at: Timestamp,
+        rotate_at: Option<Timestamp>,
         rotation_count: u32,
     ) -> Secret {
         let mut annotations = BTreeMap::new();
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
-            created_at.to_rfc3339(),
+            created_at.to_string(),
         );
         if let Some(rt) = rotate_at {
             annotations.insert(
                 crate::constants::ANNOTATION_RNDC_ROTATE_AT.to_string(),
-                rt.to_rfc3339(),
+                rt.to_string(),
             );
         }
         annotations.insert(

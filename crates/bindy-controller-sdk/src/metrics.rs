@@ -503,7 +503,7 @@ pub fn record_watch_event(kind: &str, namespace: &str) {
         .inc();
     // Seconds since the epoch fit an f64 exactly for the foreseeable future.
     #[allow(clippy::cast_precision_loss)]
-    let now = chrono::Utc::now().timestamp() as f64;
+    let now = k8s_openapi::jiff::Timestamp::now().as_second() as f64;
     WATCH_LAST_EVENT_TIMESTAMP_SECONDS
         .with_label_values(&[kind, namespace])
         .set(now);

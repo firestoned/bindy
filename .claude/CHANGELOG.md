@@ -1,3 +1,33 @@
+## [2026-12-07 14:00] - Move from chrono to jiff
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml` and the `bindy-bind9`, `bindy-controller-{sdk,cluster,instance,records}` manifests: `chrono` removed. bindy uses jiff through the `k8s_openapi::jiff` re-export (as the zone controller and Scout already did), so it moves in lockstep with the `metav1.Time` type of kube 5 / k8s-openapi 0.29. No new dependency.
+- `crates/bindy-controller-sdk/src/time.rs` (new): `now_rfc3339()`, the one place a "now" string timestamp is formatted. Replaces 13 copies of `Utc::now().to_rfc3339()` in status conditions (`lastTransitionTime`), `lastUpdated`, the cluster reconcile-trigger annotation and the RNDC rotated-at pod annotation. Tests in `time_tests.rs` (3).
+- `crates/bindy-bind9/src/bind9/rndc.rs`: `create_rndc_secret_with_annotations`, `parse_rotation_annotations` and `is_rotation_due` take and return `jiff::Timestamp`. `create_rndc_secret_with_annotations` now returns `Result` instead of calling `.unwrap()` on the duration conversion: an unrepresentable rotate-at is an error, not a reconciler panic. Doc examples ported.
+- `crates/bindy-controller-instance/src/bind9instance/{mod,resources,types}.rs`: rotation scheduling (`calculate_requeue_duration`, the minimum-interval check, rotate-at annotation) on `Timestamp` / `SignedDuration`; the overflow-prone `+` is now `checked_add`. The `pub use chrono::Utc` re-exports in the instance, cluster and records `types.rs` are gone.
+- `crates/bindy-controller-sdk/src/metrics.rs`: watch-event timestamp gauge reads `Timestamp::now().as_second()`.
+- Tests: `rndc_tests.rs`, `bind9instance/mod_tests.rs`, `resources_tests.rs` ported; new `test_parse_rotation_annotations_reads_chrono_written_values`, `test_create_rndc_secret_annotations_are_utc_z_and_round_trip`, `test_create_rndc_secret_rejects_an_unrepresentable_rotation_interval`.
+
+### Why
+kube 5 and k8s-openapi 0.29 are built on jiff; bindy carried chrono alongside it only for its own timestamps. One time library, the one kube uses.
+
+### Format note
+String timestamps bindy writes change from chrono's `2026-12-07T13:00:00.123456789+00:00` to `2026-12-07T13:00:00.123456789Z` (the form Kubernetes itself uses; the fraction now carries only the digits it needs). Both are RFC 3339 for the same instant. jiff parses the old form, so RNDC rotation annotations already on live Secrets keep working (pinned by a test). Nothing in the repo matches on the `+00:00` string.
+
+### Still in the graph
+`chrono` remains in `Cargo.lock` only through bindcar 0.9.0, which depends on it directly (`zones_types.rs`, `dnssec.rs`). It leaves when a bindcar release drops it.
+
+### Verification
+`cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features`: 2302 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-07 13:00] - Clear rustls 0.23.48 and hickory 0.26.4 deprecations
 
 **Author:** Erick Bourgeois

@@ -79,7 +79,7 @@ const MILLIS_PER_SECOND: i64 = 1000;
 pub fn calculate_requeue_duration(
     config: &crate::crd::RndcKeyConfig,
     secret: &Secret,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
 ) -> Option<std::time::Duration> {
     if !config.auto_rotate {
         return None;
@@ -90,11 +90,14 @@ pub fn calculate_requeue_duration(
         crate::bind9::rndc::parse_rotation_annotations(annotations).ok()?;
     let rotate_at = rotate_at?;
 
-    let earliest_allowed =
-        created_at + chrono::Duration::hours(crate::constants::MIN_TIME_BETWEEN_ROTATIONS_HOURS);
+    let earliest_allowed = created_at
+        .checked_add(SignedDuration::from_hours(
+            crate::constants::MIN_TIME_BETWEEN_ROTATIONS_HOURS,
+        ))
+        .ok()?;
     let due_at = rotate_at.max(earliest_allowed);
 
-    let millis_until_due = due_at.signed_duration_since(now).num_milliseconds();
+    let millis_until_due = i64::try_from(due_at.duration_since(now).as_millis()).ok()?;
     if millis_until_due <= 0 {
         return Some(ROTATION_OVERDUE_RECHECK);
     }
@@ -179,14 +182,14 @@ async fn update_rotation_status(
 
     // Determine last_rotated_at: if rotation_count > 0, the current created_at is when it was last rotated
     let last_rotated_at = if rotation_count > 0 {
-        Some(created_at.to_rfc3339())
+        Some(created_at.to_string())
     } else {
         None
     };
 
     let rotation_status = RndcKeyRotationStatus {
-        created_at: created_at.to_rfc3339(),
-        rotate_at: rotate_at.map(|dt| dt.to_rfc3339()),
+        created_at: created_at.to_string(),
+        rotate_at: rotate_at.map(|dt| dt.to_string()),
         last_rotated_at,
         rotation_count,
     };
@@ -504,7 +507,7 @@ pub(crate) async fn reconcile_bind9instance(
                 // Nothing announces that a key has fallen due, so the instance
                 // schedules its own wake for that instant (ADR-0016).
                 let rotation_wake =
-                    calculate_requeue_duration(&rndc_config, &secret, chrono::Utc::now());
+                    calculate_requeue_duration(&rndc_config, &secret, Timestamp::now());
 
                 (true, needs_rotation, rotation_wake)
             }
@@ -696,7 +699,7 @@ pub(crate) async fn reconcile_bind9instance(
 
                 // The Secret as written now (it may just have been rotated)
                 // decides the next rotation wake.
-                next_wake = calculate_requeue_duration(&rndc_config, secret, chrono::Utc::now());
+                next_wake = calculate_requeue_duration(&rndc_config, secret, Timestamp::now());
             }
 
             // Reconcile zones after deployment creation/update
@@ -723,7 +726,7 @@ pub(crate) async fn reconcile_bind9instance(
                 status: crate::constants::CONDITION_STATUS_FALSE.to_string(),
                 reason: Some(reason.to_string()),
                 message: Some(message),
-                last_transition_time: Some(Utc::now().to_rfc3339()),
+                last_transition_time: Some(bindy_controller_sdk::time::now_rfc3339()),
             };
             // No cluster info available on error, pass None for cluster_ref.
             // Preserve the previously observed parent generation: the new parent

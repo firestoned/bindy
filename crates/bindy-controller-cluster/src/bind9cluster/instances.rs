@@ -573,7 +573,7 @@ pub(super) async fn ensure_managed_instance_resources(
             let patch = json!({
                 "metadata": {
                     "annotations": {
-                        BINDY_RECONCILE_TRIGGER_ANNOTATION: Utc::now().to_rfc3339()
+                        BINDY_RECONCILE_TRIGGER_ANNOTATION: bindy_controller_sdk::time::now_rfc3339()
                     }
                 }
             });

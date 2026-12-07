@@ -226,7 +226,7 @@ async fn list_cluster_instances(
                 status: crate::constants::CONDITION_STATUS_FALSE.to_string(),
                 reason: Some(REASON_NOT_READY.to_string()),
                 message: Some(format!("Failed to list instances: {e}")),
-                last_transition_time: Some(Utc::now().to_rfc3339()),
+                last_transition_time: Some(bindy_controller_sdk::time::now_rfc3339()),
             };
             update_status(client, cluster, vec![error_condition], 0, 0, vec![]).await?;
 
@@ -248,7 +248,7 @@ async fn report_invalid_config(
         status: crate::constants::CONDITION_STATUS_FALSE.to_string(),
         reason: Some(crate::status_reasons::REASON_CONFIGURATION_INVALID.to_string()),
         message: Some(format!("Configuration not published: {detail}")),
-        last_transition_time: Some(chrono::Utc::now().to_rfc3339()),
+        last_transition_time: Some(bindy_controller_sdk::time::now_rfc3339()),
     };
     status_helpers::update_status(
         client,
