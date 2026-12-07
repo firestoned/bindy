@@ -136,6 +136,14 @@ bindcar pins the same provider and will hit the same warning. An
 `#[allow(deprecated)]` at the call site is a stopgap that buys time but
 must cite this phase. The ADR below is no longer optional.
 
+**Stopgap landed (2026-12-07).** Every caller now goes through
+`bindy_controller_sdk::crypto::ring_provider()`, which carries the one
+`#[allow(deprecated)]` and cites this phase. The process-default install in
+`main.rs`, the bindcar client's `ClientConfig` and its certificate verifier,
+and the test harnesses all use it. The ADR's provider swap is now a
+one-function change, and the helper's tests pin the cipher suites to ring's
+table so the swap cannot happen silently.
+
 - [ ] ADR: crypto-provider strategy for hybrid KEX. Options include
       aws-lc-rs as default provider, the `rustls-post-quantum` provider
       crate layered over ring, or staying on ring until it grows ML-KEM.

@@ -12,6 +12,7 @@
 //! ## Modules
 //!
 //! - [`context`] - The shared `Context`, `Stores` and the record-kind registry
+//! - [`crypto`] - The process's rustls crypto provider (ring; roadmap 28 Phase 2)
 //! - [`error`] - [`error::ReconcileError`], [`error::error_policy`] and the
 //!   retry and convergence actions a reconcile returns (ADR-0016)
 //! - [`retry`] - Kubernetes and HTTP retry, reconcile backoff
@@ -34,6 +35,7 @@
 
 pub mod audit;
 pub mod context;
+pub mod crypto;
 pub mod error;
 pub mod finalizers;
 pub mod kube_errors;

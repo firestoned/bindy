@@ -15,7 +15,7 @@ mod tests {
     /// but unit tests do not. `install_default` returns `Err` once a provider
     /// is already set, so calling it from every test is safe and idempotent.
     fn ensure_crypto_provider() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
     }
 
     // =====================================================

@@ -17,7 +17,7 @@ mod tests {
     /// not. Install it here; `install_default` returns `Err` once a provider is
     /// already set, so calling it from every test is safe and idempotent.
     fn ensure_crypto_provider() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
     }
 
     #[test]
@@ -224,7 +224,7 @@ mod tls_transport_tests {
     /// with `rustls-no-provider`, so a provider must be installed before any
     /// client is constructed. Idempotent.
     fn ensure_crypto_provider() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
     }
 
     fn tls(enabled: bool) -> BindcarTlsConfig {

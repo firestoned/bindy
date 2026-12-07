@@ -72,7 +72,7 @@ fn south_stale(kind: StaleKind<'_>, zone: &str) -> String {
 }
 
 async fn client_or_skip() -> Option<Client> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
     match Client::try_default().await {
         Ok(c) => Some(c),
         Err(e) => {

@@ -1,3 +1,26 @@
+## [2026-12-07 13:00] - Clear rustls 0.23.48 and hickory 0.26.4 deprecations
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `crates/bindy-controller-sdk/src/crypto.rs` (new): `ring_provider()`, the one place bindy builds the rustls ring `CryptoProvider`. rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider` (ring has no post-quantum key exchange); the helper carries the single `#[allow(deprecated)]`, citing roadmap 28 Phase 2. Tests in `crypto_tests.rs` (5) pin it to ring's cipher-suite table and check it builds a `ClientConfig`.
+- `crates/bindy-controller-sdk/Cargo.toml`: `rustls` workspace dependency (already in the graph).
+- `crates/bindy/src/main.rs`, `crates/bindy-bind9/src/bind9/tls_client.rs`, and the test harnesses in `bindy`, `bindy-bind9` and `bindy-scout`: call `ring_provider()` instead of the deprecated constructor. Same provider, no behavior change.
+- `crates/bindy-bind9/src/bind9/records/txt.rs`: `TXT::new` (deprecated in hickory-proto 0.26.4) replaced by `TXT::try_new`. A `TXTRecord` whose strings together exceed the 65535-byte `RDATA` limit is now rejected before any DNS traffic instead of failing when the UPDATE is encoded. New test `test_txt_rdata_rejects_strings_over_the_total_rdata_limit`; test helpers ported to `try_new`.
+- `.github/community/28-pqc-readiness.md`: Phase 2 records that the stopgap landed.
+
+### Why
+The rustls and hickory bumps are kept, and `clippy -D warnings` must pass. Replacing the ring provider is the open roadmap 28 Phase 2 ADR, so this routes every caller through one function and leaves the decision to that ADR.
+
+### Verification
+`cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features`: 2296 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-07 12:30] - Upgrade kube-rs to 5.3
 
 **Author:** Erick Bourgeois
