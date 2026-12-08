@@ -95,7 +95,7 @@ pub fn calculate_cluster_status(
             status: status.to_string(),
             reason: Some(reason.to_string()),
             message: Some(message),
-            last_transition_time: Some(Utc::now().to_rfc3339()),
+            last_transition_time: Some(bindy_controller_sdk::time::now_rfc3339()),
         });
     }
 

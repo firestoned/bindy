@@ -6,7 +6,6 @@
 // Re-export commonly used types
 pub use crate::crd::{Condition, RecordStatus};
 pub use anyhow::{Context as AnyhowContext, Result};
-pub use chrono::Utc;
 pub use k8s_openapi::api::core::v1::{Event, ObjectReference};
 pub use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 pub use kube::{

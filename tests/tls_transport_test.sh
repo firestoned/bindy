@@ -240,7 +240,7 @@ if [ "${SKIP_DEPLOY}" = false ]; then
 
   if docker image inspect "${IMAGE_REF}" >/dev/null 2>&1; then
     step "Loading ${IMAGE_REF} into kind"
-    kind load docker-image "${IMAGE_REF}" --name "${CLUSTER_NAME}" >/dev/null
+    "${PROJECT_ROOT}/scripts/kind-load-image.sh" "${IMAGE_REF}" "${CLUSTER_NAME}" >/dev/null
   else
     warn "${IMAGE_REF} not in local docker; assuming the kind node can pull it"
   fi
@@ -249,7 +249,7 @@ if [ "${SKIP_DEPLOY}" = false ]; then
   # registry outage mid-run. Best effort — the kind node can still pull it.
   step "Pre-loading probe image ${CURL_IMAGE}"
   if docker pull --quiet "${CURL_IMAGE}" >/dev/null 2>&1; then
-    kind load docker-image "${CURL_IMAGE}" --name "${CLUSTER_NAME}" >/dev/null 2>&1 \
+    "${PROJECT_ROOT}/scripts/kind-load-image.sh" "${CURL_IMAGE}" "${CLUSTER_NAME}" >/dev/null 2>&1 \
       || warn "could not load ${CURL_IMAGE} into kind; the node will pull it"
   else
     warn "could not pull ${CURL_IMAGE}; the node will pull it"

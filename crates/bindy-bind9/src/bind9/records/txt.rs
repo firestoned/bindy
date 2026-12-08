@@ -16,8 +16,9 @@ const MAX_TXT_STRING_BYTES: usize = 255;
 ///
 /// # Errors
 ///
-/// Returns an error if a string is longer than 255 bytes, which the wire
-/// format cannot encode.
+/// Returns an error if a string is longer than 255 bytes, or the strings
+/// together exceed the 65535-byte `RDATA` limit: the wire format can encode
+/// neither.
 pub(crate) fn txt_rdata(texts: &[String]) -> Result<Vec<RData>> {
     if let Some(long) = texts.iter().find(|t| t.len() > MAX_TXT_STRING_BYTES) {
         return Err(anyhow!(
@@ -25,7 +26,9 @@ pub(crate) fn txt_rdata(texts: &[String]) -> Result<Vec<RData>> {
             long.len()
         ));
     }
-    Ok(vec![RData::TXT(rdata::TXT::new(texts.to_vec()))])
+    let txt = rdata::TXT::try_new(texts.iter().map(String::as_bytes))
+        .map_err(|e| anyhow!("TXT record data cannot be encoded: {e}"))?;
+    Ok(vec![RData::TXT(txt)])
 }
 
 /// Write the TXT `RRset` for a name using dynamic DNS update (RFC 2136).

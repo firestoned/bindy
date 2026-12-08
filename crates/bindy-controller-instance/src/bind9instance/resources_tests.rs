@@ -346,17 +346,17 @@ mod tests {
 
     #[test]
     fn evaluate_rndc_secret_rotates_when_due() {
-        use chrono::{Duration, Utc};
+        use k8s_openapi::jiff::{SignedDuration as Duration, Timestamp};
 
         let mut secret = secret_with_data(Some(valid_secret_data()));
         let mut annotations = std::collections::BTreeMap::new();
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_CREATED_AT.to_string(),
-            (Utc::now() - Duration::hours(2)).to_rfc3339(),
+            (Timestamp::now() - Duration::from_hours(2)).to_string(),
         );
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_ROTATE_AT.to_string(),
-            (Utc::now() - Duration::minutes(5)).to_rfc3339(),
+            (Timestamp::now() - Duration::from_mins(5)).to_string(),
         );
         annotations.insert(
             crate::constants::ANNOTATION_RNDC_ROTATION_COUNT.to_string(),

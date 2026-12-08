@@ -299,7 +299,7 @@ test-lib: ## Run library tests only
 	cargo test --lib
 
 test-cov: ## Run tests with coverage using tarpaulin
-	@command -v cargo-tarpaulin >/dev/null 2>&1 || { echo "Installing cargo-tarpaulin..."; cargo install cargo-tarpaulin; }
+	@command -v cargo-tarpaulin >/dev/null 2>&1 || { echo "Installing cargo-tarpaulin..."; cargo install --locked cargo-tarpaulin; }
 	cargo tarpaulin --out Html --output-dir coverage --exclude-files tests.rs --timeout 300
 
 test-cov-view: test-cov ## Run coverage and open report
@@ -307,12 +307,12 @@ test-cov-view: test-cov ## Run coverage and open report
 	open coverage/tarpaulin-report.html 2>/dev/null || echo "Open coverage/tarpaulin-report.html manually"
 
 test-cov-ci: ## Run coverage for CI (text output)
-	@command -v cargo-tarpaulin >/dev/null 2>&1 || { echo "Installing cargo-tarpaulin..."; cargo install cargo-tarpaulin; }
+	@command -v cargo-tarpaulin >/dev/null 2>&1 || { echo "Installing cargo-tarpaulin..."; cargo install --locked cargo-tarpaulin; }
 	cargo tarpaulin --out Stdout --exclude-files tests.rs --timeout 300
 
 # Security scanning targets
 cargo-deny: ## Check dependencies for security, licenses, and supply chain issues
-	@command -v cargo-deny >/dev/null 2>&1 || { echo "Installing cargo-deny..."; cargo install cargo-deny; }
+	@command -v cargo-deny >/dev/null 2>&1 || { echo "Installing cargo-deny..."; cargo install --locked cargo-deny; }
 	@echo "Running cargo-deny checks..."
 	@version=$$(cargo deny --version); \
 	case "$$version" in \
@@ -321,12 +321,12 @@ cargo-deny: ## Check dependencies for security, licenses, and supply chain issue
 	esac
 
 cargo-machete: ## Check for unused dependencies
-	@command -v cargo-machete >/dev/null 2>&1 || { echo "Installing cargo-machete..."; cargo install cargo-machete; }
+	@command -v cargo-machete >/dev/null 2>&1 || { echo "Installing cargo-machete..."; cargo install --locked cargo-machete@0.9.2; }
 	@echo "Running cargo-machete..."
 	@cargo machete
 
 cargo-deny-json: ## Run cargo-deny with JSON output (for CI automation)
-	@command -v cargo-deny >/dev/null 2>&1 || { echo "Installing cargo-deny..."; cargo install cargo-deny; }
+	@command -v cargo-deny >/dev/null 2>&1 || { echo "Installing cargo-deny..."; cargo install --locked cargo-deny; }
 	@echo "Running cargo-deny checks (JSON output)..."
 	@version=$$(cargo deny --version); \
 	case "$$version" in \
@@ -688,7 +688,7 @@ kubesec: kubesec-install ## Scan Kubernetes manifests with Kubesec for security 
 	echo "✓ Kubesec scan completed"
 
 license-check: ## Check all dependency licenses against policy (fails on GPL/AGPL/SSPL)
-	@command -v cargo-license >/dev/null 2>&1 || { echo "Installing cargo-license..."; cargo install cargo-license; }
+	@command -v cargo-license >/dev/null 2>&1 || { echo "Installing cargo-license..."; cargo install --locked cargo-license; }
 	@echo "Checking dependency licenses..."
 	@VIOLATIONS=$$(cargo license --json 2>/dev/null | \
 		jq -r '.[] | select(.license | test("(^| )GPL|AGPL|SSPL|EUPL|CDDL"; "i")) | "\(.name) \(.version): \(.license)"'); \
@@ -701,7 +701,7 @@ license-check: ## Check all dependency licenses against policy (fails on GPL/AGP
 	fi
 
 license-report: ## Generate full license report for all dependencies (outputs licenses.json)
-	@command -v cargo-license >/dev/null 2>&1 || { echo "Installing cargo-license..."; cargo install cargo-license; }
+	@command -v cargo-license >/dev/null 2>&1 || { echo "Installing cargo-license..."; cargo install --locked cargo-license; }
 	@echo "Generating license report..."
 	@cargo license --json > licenses.json
 	@echo "✓ License report written to licenses.json"
@@ -763,8 +763,8 @@ docker-build: ## Build Docker image
 
 docker-build-kind: ## Build Docker image and load into both kind clusters, then restart deployments
 	TAG=$(IMAGE_TAG) KIND_CLUSTER=$(KIND_CLUSTER) ./scripts/build-docker-fast.sh kind
-	kind load docker-image "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" --name $(KIND_CLUSTER)
-	kind load docker-image "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" --name $(KIND_SCOUT_CLUSTER)
+	./scripts/kind-load-image.sh "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" $(KIND_CLUSTER)
+	./scripts/kind-load-image.sh "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" $(KIND_SCOUT_CLUSTER)
 	kubectl --context $(KIND_CONTEXT) rollout restart deployment -n $(NAMESPACE) 2>/dev/null || true
 	kubectl --context $(KIND_SCOUT_CONTEXT) rollout restart deployment -n $(NAMESPACE) 2>/dev/null || true
 	kubectl --context $(KIND_CONTEXT) rollout status deployment -n $(NAMESPACE) --timeout=60s 2>/dev/null || true
@@ -772,8 +772,8 @@ docker-build-kind: ## Build Docker image and load into both kind clusters, then 
 
 docker-build-no-cache-kind: ## Build Docker image (no cache) and load into both kind clusters
 	TAG=$(IMAGE_TAG) KIND_CLUSTER=$(KIND_CLUSTER) ./scripts/build-docker-fast.sh --no-cache kind
-	kind load docker-image "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" --name $(KIND_CLUSTER)
-	kind load docker-image "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" --name $(KIND_SCOUT_CLUSTER)
+	./scripts/kind-load-image.sh "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" $(KIND_CLUSTER)
+	./scripts/kind-load-image.sh "$(REGISTRY)/$(IMAGE_NAME):$(IMAGE_TAG)" $(KIND_SCOUT_CLUSTER)
 	kubectl --context $(KIND_CONTEXT) rollout restart deployment -n $(NAMESPACE) 2>/dev/null || true
 	kubectl --context $(KIND_SCOUT_CONTEXT) rollout restart deployment -n $(NAMESPACE) 2>/dev/null || true
 	kubectl --context $(KIND_CONTEXT) rollout status deployment -n $(NAMESPACE) --timeout=60s 2>/dev/null || true
@@ -1080,7 +1080,7 @@ kind-create-scout: ## Create a second Kind cluster and install Scout (child clus
 	@kind create cluster --name $(KIND_SCOUT_CLUSTER) --config deploy/kind-scout-config.yaml
 	@kubectl cluster-info --context $(KIND_SCOUT_CONTEXT)
 	@echo "Loading image $(REGISTRY)/$(IMAGE_REPOSITORY):$(IMAGE_TAG) into Scout cluster..."
-	@kind load docker-image $(REGISTRY)/$(IMAGE_REPOSITORY):$(IMAGE_TAG) --name $(KIND_SCOUT_CLUSTER)
+	@./scripts/kind-load-image.sh $(REGISTRY)/$(IMAGE_REPOSITORY):$(IMAGE_TAG) $(KIND_SCOUT_CLUSTER)
 	@echo "Creating namespace $(NAMESPACE)..."
 	@kubectl --context $(KIND_SCOUT_CONTEXT) create namespace $(NAMESPACE) || true
 	@echo "Installing CRDs..."

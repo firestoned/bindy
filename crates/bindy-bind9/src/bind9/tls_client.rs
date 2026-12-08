@@ -151,7 +151,7 @@ impl ServerCertVerifier for CaPinnedVerifier {
         let anchors: Vec<_> = self.roots.roots.clone();
         parsed
             .verify_for_usage(
-                rustls::crypto::ring::default_provider()
+                bindy_controller_sdk::crypto::ring_provider()
                     .signature_verification_algorithms
                     .all,
                 &anchors,
@@ -217,7 +217,7 @@ pub fn build_tls_client(
     let verifier = Arc::new(CaPinnedVerifier::new(roots, server_name)?);
 
     let tls_config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        bindy_controller_sdk::crypto::ring_provider(),
     ))
     .with_safe_default_protocol_versions()
     .context("failed to select TLS protocol versions")?

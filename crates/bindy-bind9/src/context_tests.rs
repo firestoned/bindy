@@ -13,7 +13,7 @@ mod tests {
 
     /// See `bind9::mod_tests`: reqwest is built with `rustls-no-provider`.
     fn ensure_crypto_provider() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
     }
 
     fn empty<K>() -> MultiStore<K>

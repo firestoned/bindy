@@ -309,7 +309,7 @@ scout_setup_queen() {
     phase "Setup: bindy cluster '${QUEEN_CLUSTER}'"
     bindy_ensure_cluster deploy/kind-config-chaos.yaml
     for img in "$@"; do
-        kind load docker-image "${img}" --name "${QUEEN_CLUSTER}" >/dev/null
+        "${PROJECT_ROOT}/scripts/kind-load-image.sh" "${img}" "${QUEEN_CLUSTER}" >/dev/null
     done
     bindy_deploy_operator
     kind get kubeconfig --name "${QUEEN_CLUSTER}" > "${QUEEN_KUBECONFIG}"
@@ -342,7 +342,7 @@ scout_setup_edge() {
         kind create cluster --name "${cluster}" --config "${PROJECT_ROOT}/deploy/kind-scout-config.yaml"
     fi
     for img in "${SCOUT_IMAGES[@]}"; do
-        kind load docker-image "${img}" --name "${cluster}" >/dev/null
+        "${PROJECT_ROOT}/scripts/kind-load-image.sh" "${img}" "${cluster}" >/dev/null
     done
     kind get kubeconfig --name "${cluster}" > "${kubeconfig}"
     for ns in "${NAMESPACE}" "$@"; do

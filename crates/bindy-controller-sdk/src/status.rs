@@ -36,7 +36,6 @@ use bindy_api::status_reasons::{
     CONDITION_TYPE_DEGRADED, CONDITION_TYPE_PROGRESSING, CONDITION_TYPE_READY, REASON_ALL_READY,
     REASON_NOT_READY, REASON_PARTIALLY_READY,
 };
-use chrono::Utc;
 use kube::api::Patch;
 use kube::{api::PatchParams, Api, Client, ResourceExt};
 use serde_json::json;
@@ -83,7 +82,7 @@ pub fn create_condition(
         status: status.to_string(),
         reason: Some(reason.to_string()),
         message: Some(message.to_string()),
-        last_transition_time: Some(Utc::now().to_rfc3339()),
+        last_transition_time: Some(crate::time::now_rfc3339()),
     }
 }
 
@@ -166,9 +165,9 @@ pub fn update_condition_in_memory(
             existing
                 .last_transition_time
                 .clone()
-                .unwrap_or_else(|| Utc::now().to_rfc3339())
+                .unwrap_or_else(crate::time::now_rfc3339)
         } else {
-            Utc::now().to_rfc3339()
+            crate::time::now_rfc3339()
         };
 
         existing.status = status.to_string();
@@ -583,8 +582,7 @@ impl DNSZoneStatusUpdater {
         status: bindy_api::crd::InstanceStatus,
         message: Option<String>,
     ) {
-        use chrono::Utc;
-        let now = Utc::now().to_rfc3339();
+        let now = crate::time::now_rfc3339();
 
         // Find existing instance or create new one
         if let Some(instance) = self

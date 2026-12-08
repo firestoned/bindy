@@ -1,3 +1,198 @@
+## [2026-12-08 16:00] - Pin cargo-machete 0.9.2; drop unused rustls deps
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Makefile`: `cargo install --locked cargo-machete@0.9.2`.
+- `crates/bindy/Cargo.toml`, `crates/bindy-scout/Cargo.toml`: removed `rustls`, unused since the crypto provider moved into `bindy_controller_sdk::crypto::ring_provider()` (a187409).
+
+### Why
+- With `--locked`, cargo-machete 0.10.1 resolved grep 0.4.1 as expected but then failed to compile itself: it calls `Path::is_empty`, unstable on Rust 1.95 (E0658, rust-lang/rust#148494). The previous entry's claim that 0.10.1 builds on 1.95 was wrong. 0.9.2 builds on 1.95 (checked locally with `cargo +1.95 install --locked`).
+- Running 0.9.2 then flagged `rustls` as unused in both crates; the security scan job would have failed on that next.
+
+### Verification
+`cargo check -p bindy -p bindy-scout --all-targets` and `cargo machete` clean.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-08 14:00] - Fix kind image load regression; lock CI tool installs
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `scripts/kind-load-image.sh`: `kind load docker-image` first again, the path every e2e suite passed on through 2026-12-07. Only when it fails does the script save the node's platform and run kind's own `ctr images import` on each node with `--platform <node platform>` instead of `--all-platforms`.
+- `Makefile`: every `cargo install` of a CI tool (cargo-tarpaulin, cargo-deny, cargo-machete, cargo-license) uses `--locked`.
+
+### Why
+- The previous version (f573e1f) always loaded a single-platform archive with `kind load image-archive`. bindy's e2e image is built locally by BuildKit and carries a provenance attestation manifest. `docker save --platform` keeps it, and kind's `--all-platforms` import then unpacks it as an image: `ctr: mismatched image rootfs and manifest layers`. Every kind e2e job on PR #599 failed. With `--platform`, ctr skips attestation manifests (platform `unknown/unknown`) and other platforms' missing layers (kind issue #3795). Checked: `ctr` in kindest/node v1.31.0 (containerd v1.7.18) has `images import --platform`.
+- `cargo install cargo-machete` resolved fresh dependencies: grep 0.4.2, which needs Rust 1.96, while the repo pins 1.95. That failed the Security Vulnerability Scan job. cargo-machete 0.10.1's own lockfile pins grep 0.4.1, which builds on 1.95.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-08 12:30] - bindcar 0.9.1: chrono leaves the graph
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml`: `bindcar` 0.9.0 to 0.9.1, which replaces chrono with jiff. The comment on its optional `k8s-token-review` feature now names 0.9.1 (still kube 4 / k8s-openapi 0.28, still off).
+- `Cargo.lock`: chrono and its platform dependencies (iana-time-zone, the windows-* crates) are gone; nothing in the graph depends on chrono.
+
+### Why
+PR #599's security scan failed on RUSTSEC-2026-0543 (chrono unmaintained), reached only through bindcar 0.9.0.
+
+### Verification
+`cargo audit --deny warnings`: clean. `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features`: 2302 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-08 12:00] - Load kind images as single-platform archives
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `scripts/kind-load-image.sh` (new): `kind-load-image.sh <image> <cluster>` saves the image for the Docker host's platform only (`docker image save --platform <os>/<arch>`) and loads it with `kind load image-archive`. Falls back to `kind load docker-image` where Docker (< 28) has no `save --platform`.
+- `Makefile` (`docker-build-kind`, `docker-build-no-cache-kind`, `kind-create-scout`), `tests/tls_transport_test.sh`, `tests/cluster_provider_resilience_test.sh`, `tests/regression_test.sh`, `tests/zone_spread_test.sh`, `tests/lib/cluster.sh`, `tests/lib/scout_clusters.sh`: every `kind load docker-image` now goes through the script.
+
+### Why
+With Docker's containerd image store (Docker 29 on current GitHub runners), a pulled multi-platform image keeps every platform in its index but only the pulled platform's layers, and `kind load docker-image` (`ctr images import --all-platforms`) fails with `ctr: content digest sha256:...: not found`. This is kind issue #3795 (open; no fix through kind v0.33); the script is kind's documented workaround (kind PR #4247). It broke bindcar's Kind E2E on every PR; bindy's kind suites load pulled images the same way.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-07 14:00] - Move from chrono to jiff
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml` and the `bindy-bind9`, `bindy-controller-{sdk,cluster,instance,records}` manifests: `chrono` removed. bindy uses jiff through the `k8s_openapi::jiff` re-export (as the zone controller and Scout already did), so it moves in lockstep with the `metav1.Time` type of kube 5 / k8s-openapi 0.29. No new dependency.
+- `crates/bindy-controller-sdk/src/time.rs` (new): `now_rfc3339()`, the one place a "now" string timestamp is formatted. Replaces 13 copies of `Utc::now().to_rfc3339()` in status conditions (`lastTransitionTime`), `lastUpdated`, the cluster reconcile-trigger annotation and the RNDC rotated-at pod annotation. Tests in `time_tests.rs` (3).
+- `crates/bindy-bind9/src/bind9/rndc.rs`: `create_rndc_secret_with_annotations`, `parse_rotation_annotations` and `is_rotation_due` take and return `jiff::Timestamp`. `create_rndc_secret_with_annotations` now returns `Result` instead of calling `.unwrap()` on the duration conversion: an unrepresentable rotate-at is an error, not a reconciler panic. Doc examples ported.
+- `crates/bindy-controller-instance/src/bind9instance/{mod,resources,types}.rs`: rotation scheduling (`calculate_requeue_duration`, the minimum-interval check, rotate-at annotation) on `Timestamp` / `SignedDuration`; the overflow-prone `+` is now `checked_add`. The `pub use chrono::Utc` re-exports in the instance, cluster and records `types.rs` are gone.
+- `crates/bindy-controller-sdk/src/metrics.rs`: watch-event timestamp gauge reads `Timestamp::now().as_second()`.
+- Tests: `rndc_tests.rs`, `bind9instance/mod_tests.rs`, `resources_tests.rs` ported; new `test_parse_rotation_annotations_reads_chrono_written_values`, `test_create_rndc_secret_annotations_are_utc_z_and_round_trip`, `test_create_rndc_secret_rejects_an_unrepresentable_rotation_interval`.
+
+### Why
+kube 5 and k8s-openapi 0.29 are built on jiff; bindy carried chrono alongside it only for its own timestamps. One time library, the one kube uses.
+
+### Format note
+String timestamps bindy writes change from chrono's `2026-12-07T13:00:00.123456789+00:00` to `2026-12-07T13:00:00.123456789Z` (the form Kubernetes itself uses; the fraction now carries only the digits it needs). Both are RFC 3339 for the same instant. jiff parses the old form, so RNDC rotation annotations already on live Secrets keep working (pinned by a test). Nothing in the repo matches on the `+00:00` string.
+
+### Still in the graph
+`chrono` remains in `Cargo.lock` only through bindcar 0.9.0, which depends on it directly (`zones_types.rs`, `dnssec.rs`). It leaves when a bindcar release drops it.
+
+### Verification
+`cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features`: 2302 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-07 13:00] - Clear rustls 0.23.48 and hickory 0.26.4 deprecations
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `crates/bindy-controller-sdk/src/crypto.rs` (new): `ring_provider()`, the one place bindy builds the rustls ring `CryptoProvider`. rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider` (ring has no post-quantum key exchange); the helper carries the single `#[allow(deprecated)]`, citing roadmap 28 Phase 2. Tests in `crypto_tests.rs` (5) pin it to ring's cipher-suite table and check it builds a `ClientConfig`.
+- `crates/bindy-controller-sdk/Cargo.toml`: `rustls` workspace dependency (already in the graph).
+- `crates/bindy/src/main.rs`, `crates/bindy-bind9/src/bind9/tls_client.rs`, and the test harnesses in `bindy`, `bindy-bind9` and `bindy-scout`: call `ring_provider()` instead of the deprecated constructor. Same provider, no behavior change.
+- `crates/bindy-bind9/src/bind9/records/txt.rs`: `TXT::new` (deprecated in hickory-proto 0.26.4) replaced by `TXT::try_new`. A `TXTRecord` whose strings together exceed the 65535-byte `RDATA` limit is now rejected before any DNS traffic instead of failing when the UPDATE is encoded. New test `test_txt_rdata_rejects_strings_over_the_total_rdata_limit`; test helpers ported to `try_new`.
+- `.github/community/28-pqc-readiness.md`: Phase 2 records that the stopgap landed.
+
+### Why
+The rustls and hickory bumps are kept, and `clippy -D warnings` must pass. Replacing the ring provider is the open roadmap 28 Phase 2 ADR, so this routes every caller through one function and leaves the decision to that ADR.
+
+### Verification
+`cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features`: 2296 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-07 12:30] - Upgrade kube-rs to 5.3
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml`: `kube` and `kube-runtime` 4.2 to 5.3 (in lockstep, `unstable-runtime-stream-control` unchanged); `k8s-openapi` 0.28 to 0.29 with feature `v1_33` (0.29 dropped `v1_32`; `v1_33` is its earliest); `kube-lease-manager` 0.12 to 0.13 (0.13 is the line built on kube 5 / k8s-openapi 0.29). The bindcar comment now says that its optional `k8s-token-review` feature still pulls kube 4 and must stay off.
+- `Cargo.toml` `rust-version` and `rust-toolchain.toml`: 1.94 to 1.95. kube 5.1+ and kube-lease-manager 0.13.2 declare `rust-version = 1.95.0`.
+- `Cargo.lock`: kube family 5.3.0, k8s-openapi 0.29.0, kube-lease-manager 0.13.2, plus their transitive moves (darling 0.24, educe 0.8, pem 4, parking_lot 0.13, tower-http 0.7).
+- `deploy/operator/crds/{bind9clusters,bind9instances,clusterbind9providers}.crd.yaml`: regenerated. Description text only (the embedded core/v1 Service and image-volume docs from the 1.33 API); no schema change. `docs/src/reference/api.md` regenerates unchanged.
+- `README.md`: Rust badge and prerequisites 1.95+.
+- `.github/dependabot.yml`: kube-ecosystem group comment now names kube 5.x / k8s-openapi 0.29.
+
+### Why
+Stay on the supported kube-rs major. No bindy source change was needed: the workspace compiles against kube 5.3 as is.
+
+### Verification
+`cargo fmt --check` clean; `cargo clippy --workspace --all-targets --all-features` reports no kube-related findings; `cargo test --workspace --all-features`: 2290 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout (new operator image; CRD re-apply only refreshes descriptions)
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-07 12:00] - Roadmap 28: PQC DNSSEC unblocked by BIND9 ML-DSA-44
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.github/community/28-pqc-readiness.md`: goal and stop condition now include opt-in ML-DSA-44 DNSSEC signing. Inventory row 1 records that BIND 9.21.28 (ISC MR !12769, OpenSSL 3.5+) signs and validates with ML-DSA-44, DNSSEC algorithm 18. Phase 3 goes from a watch item to a build: 3a covers agility and a classical rehearsal, including a check of the CRD algorithm pattern against BIND's keyword. 3b adds bindcar DS and `rndc dnssec -status` fixtures for algorithm 18. 3c is the ADR, example and kind proof. 3d tracks the 9.20 backport (MR !13057, draft), image, IANA, validator and parent-zone acceptance. Non-goals, dependencies and references are amended to match.
+- `docs/src/security/pqc-readiness.md`: DNSSEC row, posture note and timeline reflect BIND 9.21.28. They also state that larger classical algorithms (ECDSAP384SHA384, ED448) add no quantum resistance.
+- `.github/community/28-pqc-readiness.md` Phase 2: records that rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider` ("no support for post-quantum algorithms"), which `crates/bindy/src/main.rs` installs. Under `clippy -D warnings` the crypto-provider ADR becomes a blocker.
+- `ROADMAPS.md`: roadmap 28 row.
+
+### Why
+The roadmap said PQC DNSSEC "does not exist upstream yet". That stopped being true when ISC merged ML-DSA-44 into BIND's development line in 2026-09.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [x] Documentation only
+- Threat-model accepted risk 8's revisit trigger ("any upstream ships PQC support") has fired for the DNSSEC surface. The re-scoping is planned in roadmap 28 Phase 3c, and no threat-model pass was made here.
+
+## [2026-11-14 10:00] - CRDs carry no schema format the API server drops
+
+**Author:** Erick Bourgeois
+
+### Fixed
+- `crates/bindy-api/src/crd_schema.rs` (new): `generated_crd::<T>()` is `T::crd()` with every `format` the API server does not recognise removed (`strip_unsupported_formats`, `strip_unsupported_schema_formats`, `is_supported_string_format`). The keep rules mirror apiextensions-apiserver's `validation/formats.go`: integers keep `int32`/`int64`, numbers `float`/`double`, strings (and untyped schemas) the 26 Kubernetes names compared with dashes removed; any other type loses its format. `all_crds()` lists every shipped CRD in `crdgen` order.
+- `crates/bindy-api/src/bin/crdgen.rs`, `crates/bindy-api/src/bin/crddoc.rs`, `crates/bindy-bootstrap/src/bootstrap.rs` (`build_crd`): all start from `generated_crd`, so `deploy/operator/crds/`, `deploy/crds.yaml`, `deploy/install.yaml`, the API reference and `bindy bootstrap` agree.
+- `deploy/operator/crds/{bind9clusters,bind9instances,clusterbind9providers,dnszones}.crd.yaml`: regenerated; the only change is 12 removed `format: uint32`/`format: uint64` lines.
+
+### Tests
+- `crates/bindy-api/src/crd_schema_tests.rs` (new): `integer_formats_keep_only_int32_and_int64`, `number_formats_keep_only_float_and_double`, `string_formats_keep_the_kubernetes_set`, `other_types_lose_any_format`, `nested_schemas_are_cleaned_and_a_property_named_format_stays`, and the guard `no_shipped_crd_carries_an_unsupported_format` (red before the strip was wired in: it listed the twelve `uint32`/`uint64` fields).
+
+### Why
+`schemars` names Rust's unsigned integers `uint8` to `uint64`. Kubernetes knows none of them: it drops them from the stored schema, so they validated nothing, and `kubectl apply` warns `unrecognized format "uint64"` whenever an apply introduces one. The bounds (`minimum: 0`) are separate keywords and stay. Same fix as banlieue's `crdgen_support`.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+- Re-applying the CRDs removes the ignored formats; nothing validates differently.
+
 ## [2026-10-27 10:00] - Release assets missing from v0.8.1 and v0.8.2: Windows build fixed, every build now builds macOS and Windows
 
 **Author:** Erick Bourgeois

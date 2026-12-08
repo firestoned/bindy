@@ -30,7 +30,7 @@ fn main() -> Result<()> {
     // Install ring as the default TLS crypto provider. Both ring (via hickory-client/dnssec-ring)
     // and aws-lc-rs (via reqwest) are compiled in as transitive dependencies, so rustls 0.23+
     // requires an explicit provider to be installed before any TLS operation.
-    rustls::crypto::ring::default_provider()
+    bindy_controller_sdk::crypto::ring_provider()
         .install_default()
         .expect("Failed to install ring CryptoProvider");
 

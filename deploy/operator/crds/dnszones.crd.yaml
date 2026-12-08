@@ -869,7 +869,6 @@ spec:
 
                       Identifies the Key Signing Key used to sign the DNSKEY `RRset`.
                       This value appears in the DS record.
-                    format: uint32
                     minimum: 0.0
                     nullable: true
                     type: integer

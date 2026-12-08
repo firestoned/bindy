@@ -11,6 +11,7 @@
 //! ## Modules
 //!
 //! - [`crd`] - Custom Resource Definition types for DNS resources
+//! - [`crd_schema`] - The CRDs as shipped, without the schema formats Kubernetes drops
 //! - [`constants`] - Operator-wide constants
 //! - [`labels`] - Label, annotation and finalizer keys
 //! - [`record_kinds`] - The record-kind table: every DNS record kind, declared once (ADR-0020)
@@ -23,12 +24,15 @@
 
 pub mod constants;
 pub mod crd;
+pub mod crd_schema;
 pub mod labels;
 pub mod record_kinds;
 pub mod selector;
 pub mod status_reasons;
 pub mod yaml;
 
+#[cfg(test)]
+mod crd_schema_tests;
 #[cfg(test)]
 mod crd_tests;
 #[cfg(test)]

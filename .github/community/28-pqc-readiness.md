@@ -2,19 +2,29 @@
 
 > **Goal.** Know every cryptographic algorithm bindy ships, configures or
 > depends on; migrate the surfaces that can move today (symmetric hygiene,
-> hybrid post-quantum TLS key exchange); and be positioned to adopt
-> post-quantum DNSSEC in the first BIND9 release that supports it, ahead of
-> the NIST IR 8547 timeline (quantum-vulnerable algorithms deprecated after
-> 2030, disallowed after 2035).
+> hybrid post-quantum TLS key exchange, and opt-in ML-DSA-44 DNSSEC signing
+> now that BIND9 has it); and adopt each remaining post-quantum surface in
+> the first upstream release that supports it, ahead of the NIST IR 8547
+> timeline (quantum-vulnerable algorithms deprecated after 2030, disallowed
+> after 2035).
 >
 > **Stop condition.** A cryptographic bill of materials (CBOM) is published
 > with every release; control-plane TLS negotiates a hybrid post-quantum key
 > exchange by default; no SHA-1-class algorithm is accepted by any CRD without
-> a deprecation warning; the threat model names a quantum-capable adversary
-> with explicit harvest-now-decrypt-later (HNDL) analysis; and every surface
-> that is blocked upstream (DNSSEC algorithms, sigstore signatures) has a
-> tracked watch item with a revisit date. PQC DNSSEC signing itself is
-> explicitly *not* in scope: it does not exist upstream yet.
+> a deprecation warning; a `DNSZone` can be signed with ML-DSA-44 (DNSSEC
+> algorithm 18) on a BIND9 image that supports it, proven end to end on kind
+> with DS extraction and a validating resolver; the threat model names a
+> quantum-capable adversary with explicit harvest-now-decrypt-later (HNDL)
+> analysis; and every surface still blocked upstream (sigstore signatures,
+> a stable BIND9 release with ML-DSA, parent-zone acceptance of algorithm
+> 18) has a tracked watch item with a revisit date.
+>
+> **Updated 2026-12-07.** This roadmap was written (2026-10-04) when no
+> BIND9 release could sign with a post-quantum algorithm. That changed:
+> BIND 9.21.28 (development branch) signs, validates and runs
+> `dnssec-policy` with ML-DSA-44, DNSSEC algorithm 18 (ISC MR !12769,
+> merged 2026-09-17). Phase 3 moves from a watch item to a build; the
+> inventory row and non-goals below are amended to match.
 
 ## Why now
 
@@ -42,7 +52,7 @@ Basel III cyber-risk). The external deadlines are no longer abstract:
 
 | # | Surface | Where | Algorithms today | Quantum exposure | Migration path |
 |---|---------|-------|------------------|------------------|----------------|
-| 1 | DNSSEC zone signing | `dnssec-policy` block rendered by `crates/bindy/src/bind9_resources.rs` (`DEFAULT_DNSSEC_ALGORITHM = "ECDSAP256SHA256"`); `DnssecConfig.algorithm` free-token field in `crates/bindy-api/src/crd.rs` | ECDSAP256SHA256 (13) default; ECDSAP384SHA384 (14), RSASHA256 (8) documented | Signature forgery after CRQC; no HNDL (signatures are not confidentiality) | Blocked upstream: IETF dnsop + BIND9. Phase 3 keeps bindy agile and watching |
+| 1 | DNSSEC zone signing | `dnssec-policy` block rendered by `crates/bindy/src/bind9_resources.rs` (`DEFAULT_DNSSEC_ALGORITHM = "ECDSAP256SHA256"`); `DnssecConfig.algorithm` free-token field in `crates/bindy-api/src/crd.rs` | ECDSAP256SHA256 (13) default; ECDSAP384SHA384 (14), RSASHA256 (8) documented; ED25519 (15) / ED448 (16) pass through untested | Signature forgery after CRQC; no HNDL (signatures are not confidentiality) | **Unblocked 2026-12-07** on the BIND9 development branch: ML-DSA-44 (alg 18) from BIND 9.21.28, built against OpenSSL 3.5+. Phase 3 builds the opt-in path; stable-release support and parent-zone acceptance are still watch items |
 | 2 | TSIG / RNDC keys | `RndcAlgorithm` enum in `crates/bindy-api/src/crd.rs` (HMAC-SHA1 through HMAC-SHA512, default HMAC-SHA256) | HMAC (symmetric) | Grover halves effective strength; HMAC-SHA256 with a 256-bit secret remains safe | Phase 1: deprecate SHA-1/SHA-224 variants, document minimum secret entropy |
 | 3 | Control-plane TLS (operator → bindcar, operator → kube API, Scout remote mode) | rustls 0.23 with the **ring** provider, installed process-wide in `crates/bindy/src/main.rs`; same pin in bindcar's `Cargo.toml`; `BindcarTlsConfig` CRD surface (roadmap 25) | X25519 / P-256 ECDHE key exchange, classical certificates | **HNDL applies**: TSIG secrets and zone data transit these channels | Phase 2: hybrid `X25519MLKEM768` key exchange. Requires a crypto-provider decision (ring has no ML-KEM) on both bindy and bindcar ends |
 | 4 | Zone transfer (AXFR/IXFR) authentication | BIND9, keys from surface 2 | TSIG HMAC | Same as surface 2 | Covered by Phase 1; transfer *confidentiality* rides on mesh/TLS (surface 3/6) |
@@ -117,6 +127,23 @@ today. The provider choice was deliberate (the Cargo.toml comment excludes
 aws-lc-rs to keep C/assembly out of the graph), so this is an ADR-shaped
 trade-off, not a feature flag:
 
+**Forcing function (2026-12-07).** rustls 0.23.48 deprecates
+`rustls::crypto::ring::default_provider` with the note "no support for
+post-quantum algorithms". `crates/bindy/src/main.rs` installs exactly that
+provider, so once the lockfile moves to 0.23.48 (already the case in the
+working tree, via the kube 5.3 upgrade), `cargo clippy -D warnings` fails.
+bindcar pins the same provider and will hit the same warning. An
+`#[allow(deprecated)]` at the call site is a stopgap that buys time but
+must cite this phase. The ADR below is no longer optional.
+
+**Stopgap landed (2026-12-07).** Every caller now goes through
+`bindy_controller_sdk::crypto::ring_provider()`, which carries the one
+`#[allow(deprecated)]` and cites this phase. The process-default install in
+`main.rs`, the bindcar client's `ClientConfig` and its certificate verifier,
+and the test harnesses all use it. The ADR's provider swap is now a
+one-function change, and the helper's tests pin the cipher suites to ring's
+table so the swap cannot happen silently.
+
 - [ ] ADR: crypto-provider strategy for hybrid KEX. Options include
       aws-lc-rs as default provider, the `rustls-post-quantum` provider
       crate layered over ring, or staying on ring until it grows ML-KEM.
@@ -134,28 +161,102 @@ trade-off, not a feature flag:
       e2e suite (`make tls-transport-test` / `e2e-tls`)
 - [ ] Threat-model pass for this phase folds into Phase 5
 
-### Phase 3: DNSSEC algorithm agility (watch item, not a build)
+### Phase 3: Post-quantum DNSSEC signing with ML-DSA-44
 
-No PQC DNSSEC algorithm is standardized: ML-DSA and SLH-DSA signatures are
-too large for comfortable UDP responses, and the IETF dnsop work (including
-stateful hash-based and MTL-mode proposals) is still in flight. BIND9 signs
-with what its crypto library offers; nothing to integrate yet. Bindy's job
-is to not be the bottleneck when it lands:
+Originally "algorithm agility, watch item, not a build" (2026-10-04). Since
+then BIND9 has added PQC signing, so this is now a build.
+
+**Upstream state (checked 2026-12-07):**
+
+| Item | State |
+|------|-------|
+| BIND9 main / 9.21 dev line | ML-DSA-44 (DNSSEC algorithm 18) in `dnssec-keygen`, `dnssec-signzone` and `dnssec-policy`, signing and validation, from **9.21.28** (ISC MR !12769, merged 2026-09-17). Needs BIND built against **OpenSSL 3.5 or newer** |
+| BIND 9.20 (stable) | Backport ISC MR !13057 is still a **draft** (opened 2026-11-03, no commits yet) |
+| Bindy default image | `DEFAULT_BIND9_VERSION = "9.18"` in `crates/bindy-api/src/constants.rs`: no ML-DSA. 9.21 is ISC's unstable development line, so not a production default in this environment |
+| Standard | `draft-westerbaan-dnssec-mldsa` (individual draft, not an RFC). IANA has assigned algorithm 18 per the draft authors; confirm against the IANA DNSSEC algorithm registry before the adoption ADR |
+| Sizes | Public key 1312 octets, signature 2420 octets: signed responses are considerably larger than ECDSA ones |
+| Validators | Cloudflare 1.1.1.1 validates algorithm 18. Google Public DNS, Quad9 and OpenDNS do not yet; RFC 4035/6840 validators treat an unknown algorithm as unsigned (insecure), not bogus |
+| Other schemes | FN-DSA (Falcon), SLH-DSA and Merkle Tree Ladder mode (`draft-kaizer-dnsop-ml-dsa-mtl-dnssec`, Verisign) are drafts and research forks (OQS-BIND) only; none is in BIND9 |
+
+**What "higher" classical algorithms buy.** ECDSAP384SHA384 (14) and ED448
+(16) raise *classical* strength over the ECDSAP256SHA256 default, and
+ED25519/ED448 shrink signatures. None of them resists a CRQC: Shor's
+algorithm breaks every elliptic-curve and RSA scheme regardless of key size.
+They are worth supporting and testing, but they are not a PQC answer; only
+algorithm 18 (or a later PQ scheme) is.
+
+**3a. Agility and classical rehearsal (no new upstream needed):**
 
 - [ ] Keep `DnssecConfig.algorithm` a pass-through token (guard with a test
       that asserts an unknown-to-bindy mnemonic reaches the rendered
       `dnssec-policy` block unmodified)
-- [ ] Write the algorithm-rollover runbook now, using the existing
-      roadmap 07 rotation machinery with a classical pair
-      (e.g. ECDSAP256SHA256 → ECDSAP384SHA384) as the rehearsal; a PQC
-      rollover is the same procedure with a different mnemonic
-- [ ] Verify large-response behavior while rehearsing: EDNS0 sizes, TCP
-      fallback, and transfer sizes are where PQC DNSSEC will hurt first
-- [ ] Watch items with revisit dates (first revisit 2027-04, then every
-      6 months): IETF dnsop PQC drafts, BIND9 release notes for PQC
-      `dnssec-policy` support, parent-zone DS digest support
-- [ ] When BIND9 ships support: write the adoption ADR; it is a config
-      surface change, not (expected) a CRD change
+- [ ] Check the CRD pattern `^[A-Za-z0-9]{1,32}$` against the algorithm
+      keyword BIND 9.21.28 actually accepts (from its ARM / `dnssec-keygen
+      -h`; not yet confirmed). If the keyword contains a hyphen
+      (`ML-DSA-44`), the pattern must widen: that is a CRD change, so
+      `regen-crds` and the API reference follow. The numeric form `18` does
+      match today; confirm whether `dnssec-policy` accepts numbers
+- [ ] Add tests rendering `ED25519`, `ED448` and the ML-DSA keyword
+      through `named_conf.rs` (an `ED25519` CRD validation test already
+      exists in `crd_tests.rs`)
+- [ ] Write the algorithm-rollover runbook using the roadmap 07 rotation
+      machinery with a classical pair (ECDSAP256SHA256 to ECDSAP384SHA384)
+      as the rehearsal; the PQC rollover is the same procedure with a
+      different algorithm
+- [ ] Verify large-response behavior while rehearsing: EDNS0 buffer size
+      (1232 recommended), TCP fallback, and AXFR/IXFR sizes; this is where
+      ML-DSA hurts first
+
+**3b. bindcar readiness (bindcar repo, released before 3c):**
+
+- [ ] DS extraction: `bindcar/src/dnssec.rs` computes the key tag (RFC 4034
+      appendix B) and the SHA-256 DS digest (RFC 4509) in-process. Both are
+      algorithm-agnostic for algorithm 18, but add fixture tests with a real
+      1312-octet algorithm-18 DNSKEY and its DS as BIND generates them
+- [ ] `rndc dnssec -status` parsing (`key: <tag> (<MNEMONIC>), CSK`): add a
+      fixture from 9.21.28 output so the mnemonic BIND prints for algorithm
+      18 round-trips into `status.dnssec`
+- [ ] Release bindcar; bump bindy with the `upgrade-bindcar` skill
+
+**3c. Opt-in ML-DSA-44 signing in bindy (ADR first):**
+
+- [ ] ADR: opt-in PQC DNSSEC. Decide: (1) which BIND image is supported
+      for algorithm 18 (a 9.21 dev image as experimental only, or wait for
+      9.20 backport / 9.22 stable for production); (2) whether to document
+      or validate the OpenSSL 3.5 requirement (e.g. surface `named -V`
+      output or a status condition when the image cannot sign with the
+      requested algorithm, instead of a silent BIND load failure);
+      (3) single-algorithm vs. dual-algorithm signing (ECDSA plus ML-DSA
+      on the same zone, so resolvers that do not validate algorithm 18
+      still validate the ECDSA chain), and whether the CRD needs a second
+      key entry to express it; (4) parent delegation: most parents and
+      registries will not accept an algorithm-18 DS yet, so the supported
+      deployment is internal zones with configured trust anchors, or a
+      test parent
+- [ ] CALM model update for any new contract surface, then TDD per ADD
+- [ ] Examples: `examples/` gains an ML-DSA-44 `DNSZone` marked
+      experimental, with the image requirement stated
+- [ ] Prove on kind (chaos suite included): a 9.21.28+ image signs a zone
+      with algorithm 18, bindcar returns the DS, a validating resolver
+      (Unbound or BIND 9.21 with a trust anchor) returns AD for the zone,
+      and secondaries transfer it. Then repeat the rehearsed rollover from
+      ECDSAP256SHA256 to ML-DSA-44
+- [ ] Docs: `docs/src/security/pqc-readiness.md` and the DNSSEC guide
+
+**3d. Watch items** (revisit 2027-04, then every 6 months; also on any
+of these events):
+
+- [ ] ISC MR !13057 merged (9.20 backport) or a 9.22 stable release with
+      ML-DSA: the trigger to move from "experimental" to "supported" in the
+      ADR, and to reconsider `DEFAULT_BIND9_VERSION`
+- [ ] The official `internetsystemsconsortium/bind9` image built against
+      OpenSSL 3.5+ (not confirmed for any tag today)
+- [ ] `draft-westerbaan-dnssec-mldsa` adoption by dnsop / RFC; IANA
+      registry entry for algorithm 18
+- [ ] Validator support at major public resolvers; TLD/registry acceptance
+      of algorithm-18 DS records
+- [ ] MTL mode, FN-DSA or SLH-DSA reaching BIND9 (smaller-signature
+      alternatives to plain ML-DSA)
 
 ### Phase 4: Supply-chain signature migration (watch item)
 
@@ -183,8 +284,10 @@ preparation is a plan, not code:
 
 ## Non-goals
 
-- Implementing or back-porting PQC DNSSEC signing ahead of BIND9: bindy
-  configures BIND9, it does not sign zones itself
+- Implementing PQC DNSSEC signing in bindy or bindcar: BIND9 signs,
+  bindy configures it. Phase 3 only exposes and proves what BIND9 ships
+- Building or maintaining a custom BIND9 image (e.g. an OQS-BIND fork) to
+  get PQC signing ahead of ISC: Phase 3 uses ISC's own images
 - PQC for DNS *query* privacy (DoT/DoH): bindy does not terminate those
 - Replacing HMAC-based TSIG with something asymmetric: symmetric TSIG is
   already the PQ-safe part of the stack
@@ -199,7 +302,12 @@ preparation is a plan, not code:
   roadmap 25 still has open
 - Phase 3's rehearsal rollover wants a live cluster with a delegated test
   zone; pairs naturally with the roadmap 26 live-zone DNSSEC follow-ups
-- Phases 3 and 4 produce no code until upstream moves; they must not be
+- Phase 3b (bindcar) must release before 3c's kind proof; 3c's ADR must
+  precede any CRD change from the 3a pattern check
+- Threat-model accepted risk 8 names "any upstream ships PQC support" as a
+  revisit trigger. ML-DSA-44 in BIND 9.21.28 fires it for the DNSSEC
+  surface: Phase 3c's threat-model pass re-scopes that risk
+- Phases 3d and 4 produce no code until upstream moves; they must not be
   closed as "done", only re-triaged at each revisit date
 
 ## References
@@ -209,6 +317,10 @@ preparation is a plan, not code:
 - CNSA 2.0 timeline (NSA, for the strictest-deadline comparison)
 - CycloneDX 1.6 CBOM specification
 - IETF dnsop working group: PQC DNSSEC drafts and research
+- `draft-westerbaan-dnssec-mldsa` (ML-DSA for DNSSEC, algorithm 18)
+- `draft-kaizer-dnsop-ml-dsa-mtl-dnssec` (ML-DSA in Merkle Tree Ladder mode)
+- ISC BIND9 MR !12769 (ML-DSA-44, merged to main, 9.21.28) and !13057
+  (9.20 backport, draft); BIND 9.21 release notes
 - rustls post-quantum documentation (`X25519MLKEM768`, provider model)
 - Internal: ADR-0006 (DNSSEC), ADR-0010 (SBOM/provenance), roadmaps 07, 15,
   25, 26; threat model v1.7

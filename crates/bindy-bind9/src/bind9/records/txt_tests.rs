@@ -16,11 +16,19 @@ mod tests {
     const TOO_LONG: usize = 256;
     /// The longest RFC 1035 character-string.
     const LONGEST: usize = 255;
+    /// Enough longest strings to pass the 65535-byte total `RDATA` limit.
+    const OVER_TOTAL_LIMIT_STRINGS: usize = 300;
 
     fn make_txt_record(texts: &[&str], ttl: u32) -> Record {
         let name = Name::from_str("example.com.").expect("valid test name");
         let txt_data: Vec<String> = texts.iter().map(ToString::to_string).collect();
-        Record::from_rdata(name, ttl, RData::TXT(rdata::TXT::new(txt_data)))
+        Record::from_rdata(
+            name,
+            ttl,
+            RData::TXT(
+                rdata::TXT::try_new(txt_data.iter().map(|t| t.as_bytes())).expect("valid TXT"),
+            ),
+        )
     }
 
     fn s(v: &[&str]) -> Vec<String> {
@@ -36,13 +44,25 @@ mod tests {
         let rdata = txt_rdata(&s(&["v=spf1", "mx ~all"])).expect("valid");
         assert_eq!(
             rdata,
-            vec![RData::TXT(rdata::TXT::new(s(&["v=spf1", "mx ~all"])))]
+            vec![RData::TXT(
+                rdata::TXT::try_new(["v=spf1", "mx ~all"].iter().map(|t| t.as_bytes()))
+                    .expect("valid TXT")
+            )]
         );
     }
 
     #[test]
     fn test_txt_rdata_accepts_the_longest_string() {
         assert!(txt_rdata(&["x".repeat(LONGEST)]).is_ok());
+    }
+
+    /// Every string may be legal and the record still too big: the total is
+    /// capped at 65535 bytes. That must fail before any DNS traffic, like an
+    /// over-long string, rather than when the UPDATE is encoded.
+    #[test]
+    fn test_txt_rdata_rejects_strings_over_the_total_rdata_limit() {
+        let texts = vec!["x".repeat(LONGEST); OVER_TOTAL_LIMIT_STRINGS];
+        assert!(txt_rdata(&texts).is_err());
     }
 
     /// Before ADR-0021 an over-long string failed only when the append was

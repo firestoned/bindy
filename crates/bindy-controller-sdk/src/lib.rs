@@ -12,6 +12,7 @@
 //! ## Modules
 //!
 //! - [`context`] - The shared `Context`, `Stores` and the record-kind registry
+//! - [`crypto`] - The process's rustls crypto provider (ring; roadmap 28 Phase 2)
 //! - [`error`] - [`error::ReconcileError`], [`error::error_policy`] and the
 //!   retry and convergence actions a reconcile returns (ADR-0016)
 //! - [`retry`] - Kubernetes and HTTP retry, reconcile backoff
@@ -30,10 +31,12 @@
 //! - [`finalizers`] - Adding, removing and honouring finalizers, for both scopes
 //! - [`kube_errors`] - Classifying Kubernetes API errors by status code (404, 409)
 //! - [`metrics`] - Prometheus metrics
+//! - [`time`] - Wall-clock timestamps for status and annotations (jiff)
 //! - [`watch`] - The shared watch layer: one watch and cache per kind and namespace
 
 pub mod audit;
 pub mod context;
+pub mod crypto;
 pub mod error;
 pub mod finalizers;
 pub mod kube_errors;
@@ -50,6 +53,7 @@ pub mod rrset_claim;
 pub mod rrset_conflict;
 pub mod shutdown;
 pub mod status;
+pub mod time;
 pub mod watch;
 
 #[cfg(test)]

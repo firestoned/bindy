@@ -12,7 +12,7 @@ use tokio::time::sleep;
 pub async fn get_kube_client_or_skip() -> Option<Client> {
     // Install ring as the TLS crypto provider. Uses .ok() since concurrent tests in the same
     // process may each attempt installation; only the first call succeeds.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
 
     match Client::try_default().await {
         Ok(client) => Some(client),

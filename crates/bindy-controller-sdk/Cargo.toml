@@ -32,8 +32,8 @@ futures.workspace = true
 async-broadcast.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
-chrono.workspace = true
 reqwest.workspace = true
+rustls.workspace = true
 rand.workspace = true
 prometheus.workspace = true
 

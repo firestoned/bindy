@@ -173,7 +173,7 @@ mod tests {
         async fn push<T: ReconcilableRecord>(record: &T, server: &str) -> anyhow::Result<()> {
             // `Bind9Manager::new()` builds a reqwest client, which needs a
             // rustls provider; `install_default` errs once one is set.
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
             record
                 .add_to_bind9(&Bind9Manager::new(), ZONE, server, &key())
                 .await
@@ -367,7 +367,10 @@ mod tests {
                     display: None,
                     published: vec![rr(
                         "example.com.",
-                        RData::TXT(rdata::TXT::new(vec!["v=spf1 -all".to_string()])),
+                        RData::TXT(
+                            rdata::TXT::try_new(std::iter::once("v=spf1 -all".as_bytes()))
+                                .expect("valid TXT"),
+                        ),
                     )],
                 },
             )

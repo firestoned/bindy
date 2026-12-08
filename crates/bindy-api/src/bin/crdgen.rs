@@ -59,7 +59,7 @@ where
     T: CustomResourceExt + Resource<DynamicType = ()>,
 {
     let filename = format!("{}.crd.yaml", T::plural(&()));
-    let crd = T::crd();
+    let crd = bindy_api::crd_schema::generated_crd::<T>();
 
     // Convert CRD to JSON for manipulation
     let mut crd_json: Value = serde_json::to_value(&crd)?;

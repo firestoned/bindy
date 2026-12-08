@@ -59,7 +59,7 @@ fn generate_crd_doc<T>()
 where
     T: CustomResourceExt + Resource<DynamicType = ()>,
 {
-    let crd = T::crd();
+    let crd = bindy_api::crd_schema::generated_crd::<T>();
     let kind = T::kind(&());
     let group = T::group(&());
     let version = T::version(&());

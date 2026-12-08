@@ -31,7 +31,7 @@ pub use kube::{
 
 // Re-export common utilities
 pub use anyhow::Result;
-pub use chrono::Utc;
+pub use k8s_openapi::jiff::{SignedDuration, Timestamp};
 pub use serde_json::json;
 pub use std::sync::Arc;
 pub use tracing::{debug, error, info, warn};

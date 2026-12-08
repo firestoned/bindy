@@ -285,7 +285,7 @@ if [ "$SKIP_DEPLOY" = false ]; then
             }
 
             echo -e "${GREEN}📤 Loading image into kind...${NC}"
-            kind load docker-image bindy:latest --name "${CLUSTER_NAME}" || {
+            "${PROJECT_ROOT}/scripts/kind-load-image.sh" bindy:latest "${CLUSTER_NAME}" || {
                 echo -e "${RED}❌ Failed to load image into kind${NC}"
                 exit 1
             }
@@ -337,7 +337,7 @@ if [ "$SKIP_DEPLOY" = false ]; then
             }
 
             echo -e "${GREEN}📤 Loading image into kind...${NC}"
-            kind load docker-image bindy:latest --name "${CLUSTER_NAME}" || {
+            "${PROJECT_ROOT}/scripts/kind-load-image.sh" bindy:latest "${CLUSTER_NAME}" || {
                 echo -e "${RED}❌ Failed to load image into kind${NC}"
                 exit 1
             }
