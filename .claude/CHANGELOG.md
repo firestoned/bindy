@@ -1,3 +1,21 @@
+## [2026-12-08 14:00] - Fix kind image load regression; lock CI tool installs
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `scripts/kind-load-image.sh`: `kind load docker-image` first again, the path every e2e suite passed on through 2026-12-07. Only when it fails does the script save the node's platform and run kind's own `ctr images import` on each node with `--platform <node platform>` instead of `--all-platforms`.
+- `Makefile`: every `cargo install` of a CI tool (cargo-tarpaulin, cargo-deny, cargo-machete, cargo-license) uses `--locked`.
+
+### Why
+- The previous version (f573e1f) always loaded a single-platform archive with `kind load image-archive`. bindy's e2e image is built locally by BuildKit and carries a provenance attestation manifest. `docker save --platform` keeps it, and kind's `--all-platforms` import then unpacks it as an image: `ctr: mismatched image rootfs and manifest layers`. Every kind e2e job on PR #599 failed. With `--platform`, ctr skips attestation manifests (platform `unknown/unknown`) and other platforms' missing layers (kind issue #3795). Checked: `ctr` in kindest/node v1.31.0 (containerd v1.7.18) has `images import --platform`.
+- `cargo install cargo-machete` resolved fresh dependencies: grep 0.4.2, which needs Rust 1.96, while the repo pins 1.95. That failed the Security Vulnerability Scan job. cargo-machete 0.10.1's own lockfile pins grep 0.4.1, which builds on 1.95.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-08 12:30] - bindcar 0.9.1: chrono leaves the graph
 
 **Author:** Erick Bourgeois
