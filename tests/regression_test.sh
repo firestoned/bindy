@@ -264,7 +264,7 @@ phase_b() {
     # (locally built images are not pullable by the kind node).
     if docker image inspect "$IMAGE_REF" >/dev/null 2>&1; then
         echo -e "${GREEN}📤 Loading ${IMAGE_REF} into kind...${NC}"
-        kind load docker-image "$IMAGE_REF" --name "${CLUSTER_NAME}"
+        "${PROJECT_ROOT}/scripts/kind-load-image.sh" "$IMAGE_REF" "${CLUSTER_NAME}"
     else
         echo -e "${YELLOW}⚠️  ${IMAGE_REF} not in local docker; assuming the kind node can pull it${NC}"
     fi

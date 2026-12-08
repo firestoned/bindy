@@ -154,7 +154,7 @@ on a machine without it, pass --image REF with a prebuilt operator image."
 
   if docker image inspect "${IMAGE_REF}" >/dev/null 2>&1; then
     step "Loading ${IMAGE_REF} into kind"
-    kind load docker-image "${IMAGE_REF}" --name "${CLUSTER_NAME}" >/dev/null
+    "${PROJECT_ROOT}/scripts/kind-load-image.sh" "${IMAGE_REF}" "${CLUSTER_NAME}" >/dev/null
   else
     warn "${IMAGE_REF} not in local docker; assuming the kind node can pull it"
   fi
