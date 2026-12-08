@@ -1,3 +1,40 @@
+## [2026-12-08 12:30] - bindcar 0.9.1: chrono leaves the graph
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml`: `bindcar` 0.9.0 to 0.9.1, which replaces chrono with jiff. The comment on its optional `k8s-token-review` feature now names 0.9.1 (still kube 4 / k8s-openapi 0.28, still off).
+- `Cargo.lock`: chrono and its platform dependencies (iana-time-zone, the windows-* crates) are gone; nothing in the graph depends on chrono.
+
+### Why
+PR #599's security scan failed on RUSTSEC-2026-0543 (chrono unmaintained), reached only through bindcar 0.9.0.
+
+### Verification
+`cargo audit --deny warnings`: clean. `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features`: 2302 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+## [2026-12-08 12:00] - Load kind images as single-platform archives
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `scripts/kind-load-image.sh` (new): `kind-load-image.sh <image> <cluster>` saves the image for the Docker host's platform only (`docker image save --platform <os>/<arch>`) and loads it with `kind load image-archive`. Falls back to `kind load docker-image` where Docker (< 28) has no `save --platform`.
+- `Makefile` (`docker-build-kind`, `docker-build-no-cache-kind`, `kind-create-scout`), `tests/tls_transport_test.sh`, `tests/cluster_provider_resilience_test.sh`, `tests/regression_test.sh`, `tests/zone_spread_test.sh`, `tests/lib/cluster.sh`, `tests/lib/scout_clusters.sh`: every `kind load docker-image` now goes through the script.
+
+### Why
+With Docker's containerd image store (Docker 29 on current GitHub runners), a pulled multi-platform image keeps every platform in its index but only the pulled platform's layers, and `kind load docker-image` (`ctr images import --all-platforms`) fails with `ctr: content digest sha256:...: not found`. This is kind issue #3795 (open; no fix through kind v0.33); the script is kind's documented workaround (kind PR #4247). It broke bindcar's Kind E2E on every PR; bindy's kind suites load pulled images the same way.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-07 14:00] - Move from chrono to jiff
 
 **Author:** Erick Bourgeois

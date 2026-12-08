@@ -103,7 +103,7 @@ webpki = { package = "rustls-webpki", version = "0.103", default-features = fals
 rustls-pki-types = "1"
 url = "2.5.9"
 # Types-only dependency (CreateZoneRequest / ZoneConfig / SoaRecord / ZONE_TYPE_*).
-# bindcar 0.9.0's optional `k8s-token-review` feature (default = []) pulls kube 4.0 /
+# bindcar 0.9.1's optional `k8s-token-review` feature (default = []) pulls kube 4.0 /
 # k8s-openapi 0.28, one major behind the operator's kube 5.3 / k8s-openapi 0.29 stack.
 # Never enable it here: it would put a second kube and k8s-openapi in the graph.
 # Types only: bindy imports ZoneConfig/SoaRecord/DnsRecord/ZoneResponse and the
@@ -111,7 +111,7 @@ url = "2.5.9"
 # drops bindcar's server and TLS stacks (axum, tower-http, utoipa,
 # utoipa-swagger-ui, tower_governor, rustls, ring) from bindy's graph.
 # See .github/community/25-bindcar-migration-v0-8-0.md section 23.
-bindcar = { version = "0.9.0", default-features = false }
+bindcar = { version = "0.9.1", default-features = false }
 prometheus = "0.14"
 axum = "0.8"
 sha2 = "0.11"
