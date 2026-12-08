@@ -1,3 +1,24 @@
+## [2026-12-08 16:00] - Pin cargo-machete 0.9.2; drop unused rustls deps
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Makefile`: `cargo install --locked cargo-machete@0.9.2`.
+- `crates/bindy/Cargo.toml`, `crates/bindy-scout/Cargo.toml`: removed `rustls`, unused since the crypto provider moved into `bindy_controller_sdk::crypto::ring_provider()` (a187409).
+
+### Why
+- With `--locked`, cargo-machete 0.10.1 resolved grep 0.4.1 as expected but then failed to compile itself: it calls `Path::is_empty`, unstable on Rust 1.95 (E0658, rust-lang/rust#148494). The previous entry's claim that 0.10.1 builds on 1.95 was wrong. 0.9.2 builds on 1.95 (checked locally with `cargo +1.95 install --locked`).
+- Running 0.9.2 then flagged `rustls` as unused in both crates; the security scan job would have failed on that next.
+
+### Verification
+`cargo check -p bindy -p bindy-scout --all-targets` and `cargo machete` clean.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-08 14:00] - Fix kind image load regression; lock CI tool installs
 
 **Author:** Erick Bourgeois

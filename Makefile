@@ -321,7 +321,7 @@ cargo-deny: ## Check dependencies for security, licenses, and supply chain issue
 	esac
 
 cargo-machete: ## Check for unused dependencies
-	@command -v cargo-machete >/dev/null 2>&1 || { echo "Installing cargo-machete..."; cargo install --locked cargo-machete; }
+	@command -v cargo-machete >/dev/null 2>&1 || { echo "Installing cargo-machete..."; cargo install --locked cargo-machete@0.9.2; }
 	@echo "Running cargo-machete..."
 	@cargo machete
 
