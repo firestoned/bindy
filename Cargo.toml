@@ -64,14 +64,14 @@ http = "1"
 http-body = "1"
 # JSON Patch construction for atomic finalizer add/remove with `test` guards
 # (mirrors kube-runtime's own finalizer helper; same version kube-core uses)
-json-patch = "4.2"
+json-patch = "5.0"
 # Only include needed tokio features for faster compilation
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "signal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Safe-Rust YAML (de)serializer; replaces the deprecated serde_yaml, whose
 # unsafe-libyaml backend is unmaintained (RUSTSEC-2024-0449).
-serde-saphyr = "2.2"
+serde-saphyr = "3.0"
 schemars = "1.2"
 futures = "0.3"
 # Fan-out channel of the shared WatchSet (ADR-0009 §3): backpressure, never
