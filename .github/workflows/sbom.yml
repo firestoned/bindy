@@ -24,12 +24,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Rust build environment
-        uses: firestoned/github-actions/rust/setup-rust-build@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/setup-rust-build@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           target: x86_64-unknown-linux-gnu
 
       - name: Generate SBOM
-        uses: firestoned/github-actions/rust/generate-sbom@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/generate-sbom@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           package: bindy
           target: x86_64-unknown-linux-gnu
@@ -81,7 +81,7 @@ jobs:
       # Report-only, as before: cargo-audit in the Build workflow is the
       # blocking advisory gate.
       - name: Scan SBOM with Grype
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: bindy-linux-amd64.cdx.json
           fail-build: false
