@@ -90,7 +90,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
 
@@ -109,7 +109,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check license headers
-        uses: firestoned/github-actions/security/license-check@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/security/license-check@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           copyright-holder: "Erick Bourgeois, firestoned"
           license-id: "Apache-2.0"
@@ -124,7 +124,7 @@ jobs:
           fetch-depth: 0  # Fetch all history for verification
 
       - name: Verify release tag commit is signed
-        uses: firestoned/github-actions/security/verify-signed-commits@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/security/verify-signed-commits@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           # pr on pull_request, release on a published release, push otherwise.
@@ -164,7 +164,7 @@ jobs:
           components: clippy
 
       - name: Cache cargo dependencies
-        uses: firestoned/github-actions/rust/cache-cargo@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/cache-cargo@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
 
       - name: Run clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
@@ -190,7 +190,7 @@ jobs:
       - name: Extract version for Chainguard (pr/main)
         id: version-chainguard
         if: github.event_name != 'release'
-        uses: firestoned/github-actions/versioning/extract-version@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/versioning/extract-version@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           repository: firestoned/bindy
           workflow-type: ${{ github.event_name == 'pull_request' && 'pr' || 'main' }}
@@ -200,7 +200,7 @@ jobs:
       - name: Extract version for Distroless (pr/main)
         id: version-distroless
         if: github.event_name != 'release'
-        uses: firestoned/github-actions/versioning/extract-version@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/versioning/extract-version@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           repository: firestoned/bindy
           workflow-type: ${{ github.event_name == 'pull_request' && 'pr' || 'main' }}
@@ -210,7 +210,7 @@ jobs:
       - name: Extract version for Chainguard (release)
         id: version-chainguard-release
         if: github.event_name == 'release'
-        uses: firestoned/github-actions/versioning/extract-version@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/versioning/extract-version@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           repository: firestoned/bindy
           workflow-type: release
@@ -220,7 +220,7 @@ jobs:
       - name: Extract version for Distroless (release)
         id: version-distroless-release
         if: github.event_name == 'release'
-        uses: firestoned/github-actions/versioning/extract-version@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/versioning/extract-version@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           repository: firestoned/bindy
           workflow-type: release
@@ -269,12 +269,12 @@ jobs:
           grep '^version = ' Cargo.toml
 
       - name: Setup Rust build environment
-        uses: firestoned/github-actions/rust/setup-rust-build@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/setup-rust-build@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           target: ${{ matrix.platform.target }}
 
       - name: Build binary
-        uses: firestoned/github-actions/rust/build-binary@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/build-binary@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           # Virtual workspace root (ADR-0009): the action cannot infer the
           # binary name from Cargo.toml, so name it.
@@ -332,7 +332,7 @@ jobs:
           grep '^version = ' Cargo.toml
 
       - name: Generate SBOM
-        uses: firestoned/github-actions/rust/generate-sbom@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/generate-sbom@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           package: bindy
           target: ${{ matrix.platform.target }}
@@ -427,7 +427,7 @@ jobs:
         run: rustup target add x86_64-apple-darwin
 
       - name: Cache cargo dependencies
-        uses: firestoned/github-actions/rust/cache-cargo@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/cache-cargo@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
 
       # Debug profile: compiles and links every crate and test binary for the
       # platform without paying the release profile's fat LTO. cargo directly,
@@ -497,7 +497,7 @@ jobs:
         uses: ./.github/actions/prepare-docker-binaries
 
       - name: Setup Docker environment
-        uses: firestoned/github-actions/docker/setup-docker@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/docker/setup-docker@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -556,7 +556,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install Kind
-        uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           install_only: true
           version: v0.24.0
@@ -567,7 +567,7 @@ jobs:
           version: 'v1.31.0'
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -596,7 +596,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -634,13 +634,13 @@ jobs:
 
       - name: Run cargo-audit (RustSec advisory scan)
         if: github.event_name != 'release'
-        uses: firestoned/github-actions/rust/security-scan@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/security-scan@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           cargo-audit-version: "0.22.0"
 
       - name: Run cargo-audit (RustSec advisory scan, release)
         if: github.event_name == 'release'
-        uses: firestoned/github-actions/rust/security-scan@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/security-scan@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           cargo-audit-version: "0.22.0"
           upload-artifact-name: cargo-audit-report-release
@@ -683,7 +683,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Run Trivy scan on ${{ matrix.variant.name }} image
-        uses: firestoned/github-actions/security/trivy-scan@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/security/trivy-scan@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           image-ref: ghcr.io/${{ matrix.variant.image-repository }}:${{ matrix.variant.image-tag }}
           sarif-category: trivy-${{ github.event_name == 'release' && 'release' || github.event_name == 'push' && 'main' || 'pr' }}-${{ matrix.variant.name }}
@@ -750,7 +750,7 @@ jobs:
         uses: ./.github/actions/prepare-docker-binaries
 
       - name: Setup Docker environment
-        uses: firestoned/github-actions/docker/setup-docker@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/docker/setup-docker@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -793,7 +793,7 @@ jobs:
           provenance: true
 
       - name: Sign container image with Cosign
-        uses: firestoned/github-actions/security/cosign-sign@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/security/cosign-sign@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           image-digest: ${{ steps.docker_build.outputs.digest }}
           image-tags: ${{ matrix.variant.image-tag }}
@@ -808,7 +808,7 @@ jobs:
         run: mkdir -p sbom
 
       - name: Generate image SBOM for ${{ matrix.variant.name }}
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ghcr.io/${{ matrix.variant.image-repository }}@${{ steps.docker_build.outputs.digest }}
           registry-username: ${{ github.actor }}
@@ -953,7 +953,7 @@ jobs:
           ls -lh ${{ matrix.platform.artifact_name }}.tar.gz
 
       - name: Sign binary tarball with Cosign
-        uses: firestoned/github-actions/security/cosign-sign@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/security/cosign-sign@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           artifact-path: artifacts/${{ matrix.platform.artifact_name }}/${{ matrix.platform.artifact_name }}.tar.gz
 
@@ -1043,7 +1043,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Rust build environment
-        uses: firestoned/github-actions/rust/setup-rust-build@f52366c4f57f0110012035ac1bcd0bee4075b3e9 # v1.4.0
+        uses: firestoned/github-actions/rust/setup-rust-build@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
         with:
           target: x86_64-unknown-linux-gnu
           cache-key: release-${{ needs.extract-version.outputs.version }}
@@ -1167,7 +1167,7 @@ jobs:
           ls -lh ../vex/ || echo "No VEX documents found"
 
       - name: Upload release assets
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           files: |
             artifacts/release/*.tar.gz
