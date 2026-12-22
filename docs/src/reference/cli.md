@@ -2,6 +2,8 @@
 
 `bindy` is a single binary with multiple subcommands, each running as an independent controller loop.
 
+Install it with `brew install firestoned/tap/bindy`, which also installs completions for bash, zsh and fish, or download it from a release ([Quick Start](../installation/quickstart.md)).
+
 ```text
 bindy <SUBCOMMAND> [OPTIONS]
 
