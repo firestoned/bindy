@@ -1,3 +1,20 @@
+## [2026-12-22 10:00] - Document installing bindy with Homebrew
+
+**Author:** Daniel Guns
+
+### Changed
+- `docs/src/installation/quickstart.md`, `docs/src/reference/cli.md`: `brew install firestoned/tap/bindy` first, the release tarballs after it.
+- `README.md`: the same, and the download now names `bindy-linux-amd64.tar.gz`. It named `bindy-linux-amd64` and `bindy-darwin-arm64`, which no release has, so both URLs answered 404.
+
+### Why
+- `firestoned/homebrew-tap` has a formula for bindy. A workflow there keeps it at the latest release, from the release's `checksums.sha256`, so no change to the release is needed.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [x] Documentation only
+
 ## [2026-12-08 16:00] - Pin cargo-machete 0.9.2; drop unused rustls deps
 
 **Author:** Erick Bourgeois

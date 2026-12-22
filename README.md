@@ -69,17 +69,18 @@ Bindy is a Kubernetes operator that manages BIND9 DNS infrastructure declarative
 
 ## Getting Started
 
-### 1. Download the bindy binary
+### 1. Install the bindy binary
 
 ```bash
-# Linux (amd64)
-curl -Lo bindy https://github.com/firestoned/bindy/releases/latest/download/bindy-linux-amd64
-chmod +x bindy && sudo mv bindy /usr/local/bin/
+# Homebrew, on macOS or Linux (also installs shell completions)
+brew install firestoned/tap/bindy
 
-# macOS (arm64)
-curl -Lo bindy https://github.com/firestoned/bindy/releases/latest/download/bindy-darwin-arm64
-chmod +x bindy && sudo mv bindy /usr/local/bin/
+# Or the binary from the latest release, Linux (amd64)
+curl -Lo bindy.tar.gz https://github.com/firestoned/bindy/releases/latest/download/bindy-linux-amd64.tar.gz
+tar xzf bindy.tar.gz && chmod +x bindy && sudo mv bindy /usr/local/bin/
 ```
+
+The [Quick Start](https://bindy.firestoned.io/installation/quickstart/) has the download for every platform.
 
 ### 2. Bootstrap the cluster
 
