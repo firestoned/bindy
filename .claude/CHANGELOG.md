@@ -1,3 +1,23 @@
+## [2026-12-22 12:00] - Move serde off a yanked release
+
+**Author:** Daniel Guns
+
+### Changed
+- `Cargo.lock`: `serde`, `serde_core` and `serde_derive` 1.0.229 -> 1.0.230.
+
+### Why
+- 1.0.229 of all three was yanked. The Security Vulnerability Scan runs `cargo audit --deny warnings`, so a yanked crate fails it on every pull request.
+- The same job also warns that `pin-project-lite` 0.2.16 is yanked. That version is in the lockfile of a tool the job installs, not in this one, which has 0.2.19.
+
+### Verification
+`cargo audit --deny warnings`, `make cargo-deny` and `cargo test --workspace --locked` pass.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-22 10:00] - Document installing bindy with Homebrew
 
 **Author:** Daniel Guns
