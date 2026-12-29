@@ -185,6 +185,84 @@ mod tests {
         );
     }
 
+    // ----------------------------------------------------------------
+    // On-demand rotation: `bindy.firestoned.io/rotate-rndc-key` on the
+    // instance replaces the generated key and rolls the pods, whatever
+    // `autoRotate` says. The Secret records the request it served, so one
+    // request rotates once.
+    // ----------------------------------------------------------------
+
+    use crate::bind9instance::resources::{requested_rndc_rotation, rndc_rotation_request_pending};
+
+    fn secret_serving_request(request: Option<&str>) -> Secret {
+        let mut secret = secret_with_data(Some(valid_secret_data()));
+        if let Some(request) = request {
+            secret.metadata.annotations = Some(BTreeMap::from([(
+                bindy_api::constants::ANNOTATION_RNDC_ROTATION_REQUEST_SERVED.to_string(),
+                request.to_string(),
+            )]));
+        }
+        secret
+    }
+
+    fn instance_requesting(request: Option<&str>) -> crate::crd::Bind9Instance {
+        let mut instance: crate::crd::Bind9Instance = serde_json::from_value(serde_json::json!({
+            "apiVersion": "bindy.firestoned.io/v1beta1",
+            "kind": "Bind9Instance",
+            "metadata": {"name": "primary-0", "namespace": "dns"},
+            "spec": {"clusterRef": "", "role": "primary"}
+        }))
+        .expect("valid Bind9Instance");
+        if let Some(request) = request {
+            instance.metadata.annotations = Some(BTreeMap::from([(
+                bindy_api::constants::ANNOTATION_RNDC_ROTATE_REQUEST.to_string(),
+                request.to_string(),
+            )]));
+        }
+        instance
+    }
+
+    #[test]
+    fn the_rotation_request_is_read_from_the_instance_annotation() {
+        assert_eq!(
+            requested_rndc_rotation(&instance_requesting(Some("2026-12-29T10:00Z"))),
+            Some("2026-12-29T10:00Z")
+        );
+        assert_eq!(requested_rndc_rotation(&instance_requesting(None)), None);
+    }
+
+    #[test]
+    fn a_blank_rotation_request_is_no_request() {
+        assert_eq!(
+            requested_rndc_rotation(&instance_requesting(Some("  "))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_new_rotation_request_is_pending_even_without_auto_rotate() {
+        let secret = secret_serving_request(None);
+        assert!(rndc_rotation_request_pending(&secret, Some("incident-42")));
+    }
+
+    #[test]
+    fn a_served_rotation_request_is_not_pending() {
+        let secret = secret_serving_request(Some("incident-42"));
+        assert!(!rndc_rotation_request_pending(&secret, Some("incident-42")));
+    }
+
+    #[test]
+    fn a_changed_rotation_request_is_pending_again() {
+        let secret = secret_serving_request(Some("incident-42"));
+        assert!(rndc_rotation_request_pending(&secret, Some("incident-43")));
+    }
+
+    #[test]
+    fn no_rotation_request_is_never_pending() {
+        let secret = secret_serving_request(None);
+        assert!(!rndc_rotation_request_pending(&secret, None));
+    }
+
     // The reconcile fast path must notice a mirror behind its source, from
     // metadata alone (ADR-0024 Decision 3): the mirror records the source's
     // resourceVersion.
