@@ -440,7 +440,7 @@ dependencies = [
  "futures",
  "http",
  "http-body",
- "json-patch 6.0.0",
+ "json-patch",
  "k8s-openapi",
  "kube",
  "kube-lease-manager",
@@ -1578,19 +1578,7 @@ version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7421438de105a0827e44fadd05377727847d717c80ce29a229f85fd04c427b72"
 dependencies = [
- "jsonptr 0.7.1",
- "serde",
- "serde_json",
- "thiserror 2.0.27",
-]
-
-[[package]]
-name = "json-patch"
-version = "6.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dad96577e67e2a81948d409d9ac65e9a89f7f30044397c8bcff58f14fac1607d"
-dependencies = [
- "jsonptr 0.8.2",
+ "jsonptr",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -1614,16 +1602,6 @@ name = "jsonptr"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a5a3cc660ba5d72bce0b3bb295bf20847ccbb40fd423f3f05b61273672e561fe"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "jsonptr"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72c22d99362c7aac7d77efab6b49c2181674b165d7e6e7c755b3432ded64bf51"
 dependencies = [
  "serde",
  "serde_json",
@@ -1702,7 +1680,7 @@ dependencies = [
  "form_urlencoded",
  "http",
  "jiff",
- "json-patch 4.2.0",
+ "json-patch",
  "k8s-openapi",
  "percent-encoding",
  "schemars",
@@ -1754,7 +1732,7 @@ dependencies = [
  "futures",
  "hashbrown 0.16.1",
  "hostname",
- "json-patch 4.2.0",
+ "json-patch",
  "k8s-openapi",
  "kube-client",
  "parking_lot 0.13.0",

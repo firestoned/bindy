@@ -1,3 +1,25 @@
+## [2026-12-29 17:00] - rust-dependencies group: hold json-patch at 4; rustls 0.23.49 verifier
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml`, `Cargo.lock`: `json-patch` back to 4.2 from the 6.0 Dependabot proposed in #613; the rest of the group (tokio 1.55, serde-saphyr 3.2, tracing 0.1.45, tracing-subscriber 0.3.24, thiserror 2.0.24, rand 0.10.5, rustls 0.23.49) stays.
+- `.github/dependabot.yml`: `json-patch` joins the `kube-ecosystem` group so it only moves with kube.
+- `crates/bindy-bind9/src/bind9/tls_client.rs`: `WebPkiServerVerifier::builder_with_provider` with `ring_provider()`, the same provider as the `ClientConfig` in `build_tls_client`.
+
+### Why
+- kube-core 5.3's `Patch::Json` takes json-patch 4, so with 6.0 in the graph `bindy-controller-sdk/src/finalizers.rs` did not compile (two `json_patch::Patch` types).
+- rustls 0.23.49 deprecates `WebPkiServerVerifier::builder()` (it took the process default provider), which fails `clippy -D warnings`.
+
+### Verification
+`cargo +1.95 clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo +1.95 test --workspace --all-features`: 2302 passed, 0 failed.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-22 12:00] - Move serde off a yanked release
 
 **Author:** Daniel Guns
