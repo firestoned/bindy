@@ -12,10 +12,12 @@ title = "Bindy Gitleaks Configuration"
 useDefault = true
 
 # Additional custom rules for Kubernetes/Rust projects
+# `\b` before `data:` so `metadata:` does not match: without it any manifest whose next
+# line was `name:` and 20+ letters (every generated CRD) was flagged.
 [[rules]]
 id = "kubernetes-secret-data"
 description = "Kubernetes Secret data field (base64 encoded values)"
-regex = '''(?i)data:\s*\n\s+[a-zA-Z0-9-_]+:\s+[A-Za-z0-9+/]{20,}={0,2}'''
+regex = '''(?i)\bdata:\s*\n\s+[a-zA-Z0-9-_]+:\s+[A-Za-z0-9+/]{20,}={0,2}'''
 tags = ["kubernetes", "secret"]
 
 [[rules]]
@@ -57,7 +59,6 @@ regexes = [
     '''password123''',
     # RNDC examples (hash patterns used in examples/docs)
     '''7fGwCVEUFp5A8X\+\+\+R67''',
-    '''[A-Za-z0-9+/]{16,}={0,2}''',  # Generic base64 in docs/examples
     # CRD example data
     '''data:\n\s+secret:''',
 ]

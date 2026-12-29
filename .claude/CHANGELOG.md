@@ -1,3 +1,46 @@
+## [2026-12-29 13:20] - gitleaks: drop the blanket base64 allowlist
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.gitleaks.toml`: removed the allowlist regex `[A-Za-z0-9+/]{16,}={0,2}` ("Generic base64 in docs/examples").
+- `.gitleaksignore` (new): fingerprints of the 10 findings in history it had been hiding, each reviewed as a false positive.
+
+### Why
+- Allowlist regexes are matched against the secret, and almost every secret is 16+ base64 characters, so the entry disabled most rules: a Kubernetes Secret with random base64 `data:` was not reported by any rule. With it removed, `kubernetes-secret-data`, `kubernetes-secret-yaml` and `generic-api-key` all report that Secret.
+- The findings it hid are the RNDC Secret example in the Bind9Cluster docs (`src/crd.rs` and its generated CRD, before the move to `crates/` and `deploy/operator/crds/`; base64 of "transfer-key" and of a "base64-encoded..." placeholder) and a test key in `record_push_tests.rs` (base64 of a "secret-..." placeholder). They are fingerprinted one by one rather than allowlisted by pattern, so a future real value is still caught.
+- Fingerprints only match the commit they name. CI runs `gitleaks detect` on a depth-1 checkout of the PR merge commit, which is a new SHA every run and holds the whole tree, so the test key still failed the Security Vulnerability Scan on PR #614. `crates/bindy-bind9/src/record_push_tests.rs` line 188 now carries an inline `// gitleaks:allow`, which holds in any commit. The historical findings (`src/crd.rs`, `deploy/crds/`) no longer exist in the tree, so their fingerprints suffice.
+
+### Verification
+- `gitleaks detect --source .` with 8.21.2 (the version `make gitleaks-install` pins, as CI runs it) and `gitleaks git .` with 8.30.1, over every branch: no leaks.
+- A one-commit copy of the tree (what CI scans), `gitleaks detect --source .` 8.30.1: no leaks.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [x] Config change only
+- [ ] Documentation only
+
+## [2026-12-29 13:10] - gitleaks: kubernetes-secret-data no longer matches `metadata:`
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.gitleaks.toml`: the `kubernetes-secret-data` regex starts with `\b` before `data:`.
+
+### Why
+- Without the word boundary, `data:` matched inside `metadata:`, so any manifest whose next line was `name:` followed by 20+ letters (every generated CRD with a long name) was reported as a Kubernetes Secret. The rule was copied to banlieue, mediatore, notaio, quartier, faubourg, recess, charter and theatre with the fix; this brings bindy in line.
+
+### Verification
+- The rule alone, on a synthetic CRD (`metadata:` then `name: virtualmachineclaims.example.io`) and a Secret with base64 `data:`: the old regex flags both, the new one only the Secret.
+- `gitleaks git .` with the new config: no leaks.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [x] Config change only
+- [ ] Documentation only
+
 ## [2026-12-22 12:00] - Move serde off a yanked release
 
 **Author:** Daniel Guns

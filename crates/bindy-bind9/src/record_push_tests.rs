@@ -185,7 +185,7 @@ mod tests {
             RndcKeyData {
                 name: "bindy-test".to_string(),
                 algorithm: RndcAlgorithm::HmacSha256,
-                secret: "c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3JldA==".to_string(),
+                secret: "c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3JldA==".to_string(), // gitleaks:allow (test key)
             }
         }
 
