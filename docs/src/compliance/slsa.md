@@ -28,8 +28,10 @@ Not covered:
   tarballs only. Their images carry BuildKit provenance (not L3), and they
   ship no binary SBOMs.
 - **Images rebuilt by `rebuild-release-images.yaml`** (disaster recovery for
-  releases older than v0.6.0) carry BuildKit provenance and a Cosign
-  signature, not Build L3.
+  releases v0.3.0 to v0.5.x) carry BuildKit provenance and a Cosign
+  signature, not Build L3. The workflow accepts only those tags and runs in
+  the protected `release-recovery` environment; `make verify-image` accepts
+  its signature only for those tags.
 
 ## Build track requirements
 
