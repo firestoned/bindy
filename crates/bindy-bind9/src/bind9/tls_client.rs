@@ -94,9 +94,14 @@ impl CaPinnedVerifier {
     /// # Errors
     /// Returns an error if rustls rejects the trust anchors.
     pub fn new(roots: Arc<RootCertStore>, server_name: Option<String>) -> Result<Self> {
-        let inner = WebPkiServerVerifier::builder(Arc::clone(&roots))
-            .build()
-            .context("failed to build the webpki server verifier")?;
+        // Same provider as the ClientConfig in `build_tls_client`: rustls 0.23.49
+        // deprecates `builder()`, which took the process default.
+        let inner = WebPkiServerVerifier::builder_with_provider(
+            Arc::clone(&roots),
+            Arc::new(bindy_controller_sdk::crypto::ring_provider()),
+        )
+        .build()
+        .context("failed to build the webpki server verifier")?;
 
         Ok(Self {
             inner,

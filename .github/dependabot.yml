@@ -37,6 +37,9 @@ updates:
           - "kube"
           - "kube-*"
           - "k8s-openapi"
+          # kube-core's `Patch::Json` takes kube-core's own json-patch major, so
+          # bindy's json-patch must match it: 6.0 alone broke the build (#613).
+          - "json-patch"
         update-types:
           - "major"
           - "minor"
