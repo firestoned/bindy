@@ -262,7 +262,16 @@ IPv6 addresses to listen on.
 **Required**: No
 **Default**: []
 
-References to Kubernetes Secrets containing RNDC/TSIG keys for authenticated zone transfers and RNDC communication.
+References to Kubernetes Secrets containing RNDC/TSIG keys, intended for authenticated zone transfers.
+
+!!! warning "Not implemented"
+    `spec.rndcSecretRefs` is accepted but not used: zone transfers between
+    bindy instances are authorized by pod address (`allowTransfer` and the
+    secondaries' primaries list), not by TSIG. TSIG-authenticated transfers
+    are designed in [ADR-0032](https://github.com/firestoned/bindy/blob/main/docs/adr/0032-tsig-authenticated-zone-transfers.md)
+    (Proposed), which deprecates this field. Restrict transfers by address and
+    network policy until then.
+
 
 ```yaml
 # 1. Create Secret with credentials
