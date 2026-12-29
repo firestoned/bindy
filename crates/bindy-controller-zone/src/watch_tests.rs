@@ -261,6 +261,20 @@ mod event_driven_tests {
     }
 
     #[test]
+    fn a_case_variant_of_the_changed_zone_is_woken() {
+        let zones = vec![
+            Arc::new(zone("team-a", "winner", "example.com", false)),
+            Arc::new(zone("team-b", "variant", "EXAMPLE.com", false)),
+        ];
+        let winner = zone("team-a", "winner", "example.com", false);
+
+        assert_eq!(
+            names(zones_contending_for_name(&zones, &winner)),
+            vec!["team-b/variant".to_string()]
+        );
+    }
+
+    #[test]
     fn a_zone_without_contenders_wakes_nothing() {
         let zones = vec![
             Arc::new(zone("team-a", "only", "example.com", false)),
