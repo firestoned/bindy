@@ -2,7 +2,17 @@
 
 Get up and running with Bindy in four steps.
 
-## 1. Download the bindy binary
+## 1. Install the bindy binary
+
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```bash
+brew install firestoned/tap/bindy
+```
+
+This also installs shell completions for bash, zsh and fish. `brew upgrade bindy` updates it after a release.
+
+Or download the binary from the latest release:
 
 ```bash
 # Linux (amd64)
