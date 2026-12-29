@@ -226,11 +226,20 @@ TokenReview).
 | `TMPDIR` | `/tmp` | Writable scratch dir (memory-backed `emptyDir`) for bindcar's `0600` TSIG key file — required because the sidecar runs with `readOnlyRootFilesystem: true` under Pod Security Admission `restricted`. |
 | `API_PORT` | `8080` (or `bindcarConfig.port`) | HTTP API listen port. |
 
-> ⚠️ **Reserved — do not override via `bindcarConfig.envVars`.** The variables
-> above (plus `BIND_API_TOKEN`, `DISABLE_AUTH`, `BIND_ALLOW_ANY_SERVICEACCOUNT`,
-> `BIND_ALLOWED_NAMESPACES`, and any `KUBE_*`) are security-critical. As of
-> bindcar 0.7.2, setting `BIND_API_TOKEN` *disables* TokenReview, so injecting
-> these through user `envVars` can weaken or bypass authentication. See the
+> ⚠️ **Reserved: `bindcarConfig.envVars` cannot set these.** The operator
+> drops a tenant entry for any of them (with a warning) and admission policy
+> 19 (`bindy-bindcar-env-validation`) refuses the object outright. The
+> reserved names are `BIND_API_TOKEN`, `DISABLE_AUTH`,
+> `BIND_ALLOW_ANY_SERVICEACCOUNT`, `BIND_ALLOWED_SERVICE_ACCOUNTS`,
+> `BIND_ALLOWED_NAMESPACES`, `BIND_TOKEN_AUDIENCES`, `BIND_ZONE_DIR`,
+> `BIND_KEY_DIR`, `BIND_API_ADDRESS`, `API_PORT`,
+> `BINDCAR_ALLOW_INSECURE_AUTH`, `RNDC_SECRET`, `RNDC_ALGORITHM`,
+> `RNDC_KEY_NAME` and `RNDC_SERVER`, plus every name starting with
+> `BIND_TLS_`, `KUBE_` or `NSUPDATE_`. They control the sidecar's
+> authentication, TLS identity, listen address, and where it sends RNDC and
+> DNS UPDATE traffic with which key. As of bindcar 0.7.2, setting
+> `BIND_API_TOKEN` *disables* TokenReview. Tuning knobs such as
+> `RATE_LIMIT_*`, `RUST_LOG` and `BIND_ENABLE_DOCS` stay settable. See the
 > [migration guide](migration-guide.md).
 
 For the full Mode B setup (projected token, `bindcar-tokenreview` RBAC, PSA), see

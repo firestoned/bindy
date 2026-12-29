@@ -4494,6 +4494,83 @@ mod tests {
         }
     }
 
+    /// Every variable that changes the sidecar's authentication, where it
+    /// listens, or where it sends RNDC and DNS UPDATE traffic is operator-owned.
+    /// A tenant entry of the same name is dropped, so the operator's value (or
+    /// bindcar's safe default) stands.
+    #[test]
+    fn test_sidecar_drops_every_operator_reserved_env_var() {
+        let reserved = [
+            "BIND_API_TOKEN",
+            "DISABLE_AUTH",
+            "BIND_ALLOW_ANY_SERVICEACCOUNT",
+            "BIND_ALLOWED_SERVICE_ACCOUNTS",
+            "BIND_ALLOWED_NAMESPACES",
+            "BIND_TOKEN_AUDIENCES",
+            "BIND_ZONE_DIR",
+            "BIND_KEY_DIR",
+            "BIND_API_ADDRESS",
+            "API_PORT",
+            "BINDCAR_ALLOW_INSECURE_AUTH",
+            "RNDC_SECRET",
+            "RNDC_ALGORITHM",
+            "RNDC_KEY_NAME",
+            "RNDC_SERVER",
+            "NSUPDATE_SERVER",
+            "NSUPDATE_PORT",
+            "NSUPDATE_SECRET",
+            "NSUPDATE_KEY_NAME",
+            "NSUPDATE_ALGORITHM",
+            "BIND_TLS_CERT",
+            "KUBE_API_SERVER",
+        ];
+        let tenant_value = "tenant-supplied";
+        let mut cfg = bindcar_config_with_tls(None);
+        cfg.env_vars = Some(
+            reserved
+                .iter()
+                .map(|name| k8s_openapi::api::core::v1::EnvVar {
+                    name: (*name).to_string(),
+                    value: Some(tenant_value.to_string()),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+
+        let c = crate::bind9_resources::build_api_sidecar_container(Some(&cfg), "rndc-key");
+        let env = c.env.expect("env");
+        for name in reserved {
+            assert!(
+                !env.iter()
+                    .any(|e| e.name == name && e.value.as_deref() == Some(tenant_value)),
+                "tenant value for reserved {name} must be dropped"
+            );
+        }
+    }
+
+    /// Documented tuning knobs stay tenant-settable.
+    #[test]
+    fn test_sidecar_keeps_tenant_tuning_env_vars() {
+        let mut cfg = bindcar_config_with_tls(None);
+        cfg.env_vars = Some(vec![
+            k8s_openapi::api::core::v1::EnvVar {
+                name: "RATE_LIMIT_REQUESTS".to_string(),
+                value: Some("600".to_string()),
+                ..Default::default()
+            },
+            k8s_openapi::api::core::v1::EnvVar {
+                name: "RUST_LOG".to_string(),
+                value: Some("debug".to_string()),
+                ..Default::default()
+            },
+        ]);
+
+        let c = crate::bind9_resources::build_api_sidecar_container(Some(&cfg), "rndc-key");
+        let env = c.env.expect("env");
+        assert!(env.iter().any(|e| e.name == "RATE_LIMIT_REQUESTS"));
+        assert!(env.iter().any(|e| e.name == "RUST_LOG"));
+    }
+
     /// With no TLS configured the sidecar must look exactly as it always has — no
     /// TLS env vars, no extra mount. This is the upgrade-safety property.
     #[test]

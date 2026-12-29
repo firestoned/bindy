@@ -45,9 +45,7 @@ pub mod zone_ops;
 pub use rndc::{
     create_rndc_secret_data, create_tsig_signer, generate_rndc_key, parse_rndc_secret_data,
 };
-pub use types::{
-    PTRRecordData, RndcKeyData, SRVRecordData, BINDCAR_TOKEN_PATH, SERVICE_ACCOUNT_TOKEN_PATH,
-};
+pub use types::{PTRRecordData, RndcKeyData, SRVRecordData, BINDCAR_TOKEN_PATH};
 
 use anyhow::{Context, Result};
 use k8s_openapi::api::apps::v1::Deployment;
@@ -518,31 +516,33 @@ impl Bind9Manager {
         ))
     }
 
-    /// Read the operator's `ServiceAccount` token for bindcar authentication.
+    /// Read the operator's bindcar-audience token from `path`.
     ///
-    /// bindcar `0.7.0` enforces the token audience (`status.audiences`) from the
-    /// TokenReview response, so the operator must present a token minted with the
-    /// `bindcar` audience. The projected audience-scoped token
-    /// ([`BINDCAR_TOKEN_PATH`]) is read in preference to the default
-    /// API-server-audience token ([`SERVICE_ACCOUNT_TOKEN_PATH`]), which is kept
-    /// only as a backward-compatible fallback for clusters that have not yet
-    /// projected the audience-scoped token.
+    /// bindcar verifies the token's audience (`status.audiences`) from the
+    /// TokenReview response, so the operator presents only the projected token
+    /// minted with the `bindcar` audience ([`BINDCAR_TOKEN_PATH`] in
+    /// production). There is no fallback to the default API-server-audience
+    /// token: that token carries the operator's full RBAC and must never be
+    /// sent to a sidecar. A missing file is an error, and bindcar calls are
+    /// then unauthenticated and refused.
     ///
     /// Called at request time (via [`Self::get_token`]) rather than once at
     /// construction, because the kubelet rotates the projected token file.
-    fn read_service_account_token() -> Result<String> {
-        match std::fs::read_to_string(BINDCAR_TOKEN_PATH) {
-            Ok(token) => Ok(token),
-            Err(bindcar_err) => {
-                debug!(
-                    path = BINDCAR_TOKEN_PATH,
-                    error = %bindcar_err,
-                    "bindcar-audience token not found; falling back to default ServiceAccount token"
-                );
-                std::fs::read_to_string(SERVICE_ACCOUNT_TOKEN_PATH)
-                    .context("Failed to read ServiceAccount token file")
-            }
-        }
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The projected token file
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming `path` when the file cannot be read.
+    pub(crate) fn read_bindcar_token(path: &str) -> Result<String> {
+        std::fs::read_to_string(path).with_context(|| {
+            format!(
+                "Failed to read the bindcar-audience ServiceAccount token at {path}; \
+                 the operator Deployment must project a token with audience `bindcar` there"
+            )
+        })
     }
 
     /// Check if authentication is enabled for the associated `Bind9Instance`.
@@ -646,7 +646,13 @@ impl Bind9Manager {
         }
 
         // Slow path: (re-)read the token file and refresh the cache.
-        let token = Self::read_service_account_token().ok();
+        let token = match Self::read_bindcar_token(BINDCAR_TOKEN_PATH) {
+            Ok(token) => Some(token),
+            Err(e) => {
+                warn!("{e:#}");
+                None
+            }
+        };
         if let Ok(mut guard) = self.token_cache.write() {
             *guard = Some(CachedToken {
                 token: token.clone(),
