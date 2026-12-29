@@ -1,3 +1,23 @@
+## [2026-12-29 13:10] - gitleaks: kubernetes-secret-data no longer matches `metadata:`
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.gitleaks.toml`: the `kubernetes-secret-data` regex starts with `\b` before `data:`.
+
+### Why
+- Without the word boundary, `data:` matched inside `metadata:`, so any manifest whose next line was `name:` followed by 20+ letters (every generated CRD with a long name) was reported as a Kubernetes Secret. The rule was copied to banlieue, mediatore, notaio, quartier, faubourg, recess, charter and theatre with the fix; this brings bindy in line.
+
+### Verification
+- The rule alone, on a synthetic CRD (`metadata:` then `name: virtualmachineclaims.example.io`) and a Secret with base64 `data:`: the old regex flags both, the new one only the Secret.
+- `gitleaks git .` with the new config: no leaks.
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [x] Config change only
+- [ ] Documentation only
+
 ## [2026-12-22 12:00] - Move serde off a yanked release
 
 **Author:** Daniel Guns
