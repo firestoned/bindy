@@ -26,15 +26,16 @@ use crate::gateway_targets::{gateway_lb_services, gateways_for_service, routes_f
 use crate::guardrails::{first_ip_outside, zone_is_allowed};
 use crate::scout::{arecord_label_selector, dns_name_record_cr_name, stale_arecord_label_selector};
 use crate::scout::{
-    check_zone_authorization_live, cleanup_grace_expired, gateway_addresses_as_ips,
-    gateway_parent_refs, get_record_name_annotation, is_being_deleted, is_loadbalancer_service,
-    is_scout_opted_in, legacy_arecord_label_selector, parse_ttl_annotation, requeue_after_error,
-    resolve_ips_from_annotation, resolve_ips_from_lb_status, resolve_ips_from_service_lb_status,
-    resolve_record_name, resolve_usable_zone, resolve_zone, source_namespace_eligible,
-    stale_cleanup_zones, stale_selector_base, tcproute_record_name, GRPCRoute, Gateway, HTTPRoute,
-    NamespacedName, ParentReference, ScoutContext, ScoutError, StaleKind, TCPRoute, TLSRoute,
-    ZoneAuthz, ZoneResolution, EMPTY_ANNOTATIONS, FINALIZER_SCOUT, LABEL_SOURCE_CLUSTER,
-    LABEL_ZONE, REMOTE_CLEANUP_GRACE_SECS,
+    check_zone_authorization_live, cleanup_grace_expired, first_unpublishable_ip,
+    gateway_addresses_as_ips, gateway_parent_refs, get_record_name_annotation, is_being_deleted,
+    is_loadbalancer_service, is_scout_opted_in, legacy_arecord_label_selector,
+    parse_ttl_annotation, requeue_after_error, resolve_ips_from_annotation,
+    resolve_ips_from_lb_status, resolve_ips_from_service_lb_status, resolve_record_name,
+    resolve_usable_zone, resolve_zone, source_namespace_eligible, stale_cleanup_zones,
+    stale_selector_base, tcproute_record_name, GRPCRoute, Gateway, HTTPRoute, NamespacedName,
+    ParentReference, ScoutContext, ScoutError, StaleKind, TCPRoute, TLSRoute, ZoneAuthz,
+    ZoneResolution, EMPTY_ANNOTATIONS, FINALIZER_SCOUT, LABEL_SOURCE_CLUSTER, LABEL_ZONE,
+    REMOTE_CLEANUP_GRACE_SECS,
 };
 use anyhow::{anyhow, Context as _, Result};
 use bindy_controller_sdk::finalizers;
@@ -516,6 +517,15 @@ async fn publish<K: ScoutSource>(
         warn!(kind, name = %name, ns = %ns, "No IP available (no annotation override, no discovered IP, no default IPs), requeuing");
         return Ok(requeue_after_error());
     };
+
+    // Loopback, link-local, unspecified, broadcast and multicast addresses are
+    // never published, whatever the allowed ranges say: a discovered address
+    // (load balancer or Gateway status, default IPs) is held to the same rule
+    // as the tenant's annotation.
+    if let Some(blocked) = first_unpublishable_ip(&ips) {
+        warn!(kind, name = %name, ns = %ns, ip = %blocked, "Address is loopback, link-local or special-purpose and is never published, publishing nothing for this source");
+        return Ok(requeue_after_error());
+    }
 
     // ADR-0025 decision 2. Retried rather than awaited: a discovered address
     // can change without the source changing.

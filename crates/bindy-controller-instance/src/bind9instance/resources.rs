@@ -356,6 +356,57 @@ pub(super) fn evaluate_existing_rndc_secret(
     Ok(RndcSecretAction::Keep)
 }
 
+/// The on-demand rotation request on `instance`, if any.
+///
+/// Reads [`crate::constants::ANNOTATION_RNDC_ROTATE_REQUEST`]; a blank value
+/// is no request.
+///
+/// # Arguments
+///
+/// * `instance` - The `Bind9Instance` whose generated RNDC key is reconciled
+///
+/// # Returns
+///
+/// The trimmed request value, or `None`.
+#[must_use]
+pub(super) fn requested_rndc_rotation(instance: &Bind9Instance) -> Option<&str> {
+    instance
+        .metadata
+        .annotations
+        .as_ref()?
+        .get(crate::constants::ANNOTATION_RNDC_ROTATE_REQUEST)
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+}
+
+/// Whether `secret` still has to be replaced to serve `requested`.
+///
+/// The Secret records the request it was generated for in
+/// [`crate::constants::ANNOTATION_RNDC_ROTATION_REQUEST_SERVED`]; a request
+/// that differs from it is pending. `autoRotate` plays no part: this is the
+/// path for a suspected compromise.
+///
+/// # Arguments
+///
+/// * `secret` - The existing generated RNDC key Secret
+/// * `requested` - The value of [`requested_rndc_rotation`]
+///
+/// # Returns
+///
+/// `true` when the key must be replaced now.
+#[must_use]
+pub(super) fn rndc_rotation_request_pending(secret: &Secret, requested: Option<&str>) -> bool {
+    let Some(requested) = requested else {
+        return false;
+    };
+    let served = secret
+        .metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get(crate::constants::ANNOTATION_RNDC_ROTATION_REQUEST_SERVED));
+    served.map(String::as_str) != Some(requested)
+}
+
 /// What to do with an instance's `{instance}-rndc-key` mirror of a
 /// `rndcKey.secretRef` key (ADR-0023), decided by [`mirror_step`].
 #[derive(Debug, PartialEq, Eq)]
@@ -668,8 +719,24 @@ async fn create_or_update_rndc_secret_with_config(
         .await
         .with_context(|| format!("Failed to read RNDC Secret {namespace}/{secret_name}"))?;
     let mut create_reason = AuditReason::Initial;
-    let mut replaced = false;
+    let requested_rotation = requested_rndc_rotation(instance);
     match current {
+        Some(existing_secret)
+            if rndc_rotation_request_pending(&existing_secret, requested_rotation) =>
+        {
+            warn!(
+                "RNDC Secret {}/{} rotation requested by annotation {} = {:?}, replacing the key",
+                namespace,
+                secret_name,
+                crate::constants::ANNOTATION_RNDC_ROTATE_REQUEST,
+                requested_rotation
+            );
+            secret_api
+                .delete(&secret_name, &key_use(AuditReason::Rotation))
+                .await?;
+            create_reason = AuditReason::Rotation;
+            // Fall through to create a new Secret below
+        }
         Some(existing_secret) => match evaluate_existing_rndc_secret(&existing_secret, config)? {
             RndcSecretAction::Keep => {
                 info!(
@@ -717,7 +784,6 @@ async fn create_or_update_rndc_secret_with_config(
                 );
                 secret_api.delete(&secret_name, &key_use(reason)).await?;
                 create_reason = reason;
-                replaced = true;
                 // Fall through to create a new Secret below
             }
         },
@@ -768,6 +834,17 @@ async fn create_or_update_rndc_secret_with_config(
         .owner_references
         .get_or_insert_with(Vec::new)
         .push(owner_ref);
+    // Record the request this key serves, so it rotates once per request.
+    if let Some(request) = requested_rotation {
+        secret_with_owner
+            .metadata
+            .annotations
+            .get_or_insert_with(Default::default)
+            .insert(
+                crate::constants::ANNOTATION_RNDC_ROTATION_REQUEST_SERVED.to_string(),
+                request.to_string(),
+            );
+    }
 
     // Create the Secret
     if config.auto_rotate {
@@ -786,12 +863,13 @@ async fn create_or_update_rndc_secret_with_config(
         .create(&secret_with_owner, &key_use(create_reason))
         .await?;
 
-    // The pods mount the same name, so a replaced key reaches them only
-    // through a rollout (ADR-0023, Decision 4).
-    if replaced {
-        bindy_bind9::instances::invalidate_cached_rndc_key(namespace, &instance.name_any());
-        trigger_deployment_rollout(client, namespace, &instance.name_any()).await?;
-    }
+    // The pods mount the same name, so a new key reaches them only through a
+    // rollout (ADR-0023, Decision 4). That holds for a Secret that was absent
+    // too: one deleted out of band and regenerated here leaves running pods on
+    // the old key. With no Deployment yet the rollout is a no-op; it is
+    // created after the Secret, with the new key.
+    bindy_bind9::instances::invalidate_cached_rndc_key(namespace, &instance.name_any());
+    trigger_deployment_rollout(client, namespace, &instance.name_any()).await?;
 
     Ok(secret_name)
 }
@@ -993,6 +1071,19 @@ async fn rotate_rndc_secret(
         .metadata
         .owner_references
         .clone_from(&existing_secret.metadata.owner_references);
+    // Keep the on-demand request this key line already served, or the next
+    // reconcile would take it for a new one and rotate again.
+    if let Some(served) = annotations.get(crate::constants::ANNOTATION_RNDC_ROTATION_REQUEST_SERVED)
+    {
+        updated_secret
+            .metadata
+            .annotations
+            .get_or_insert_with(Default::default)
+            .insert(
+                crate::constants::ANNOTATION_RNDC_ROTATION_REQUEST_SERVED.to_string(),
+                served.clone(),
+            );
+    }
 
     // Replace the Secret
     secret_api

@@ -1,4 +1,4 @@
-# Should be REJECTED: BIND_API_TOKEN is operator-managed. Since bindcar 0.7.2 a
+# Should be REJECTED by bindy-bindcar-env-validation: BIND_API_TOKEN is operator-managed. Since bindcar 0.7.2 a
 # shared secret DISABLES TokenReview, so a tenant setting this turns off sidecar
 # authentication and holds the only credential.
 apiVersion: bindy.firestoned.io/v1beta1

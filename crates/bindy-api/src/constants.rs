@@ -390,6 +390,23 @@ pub const ANNOTATION_RNDC_ROTATION_COUNT: &str = "bindy.firestoned.io/rndc-rotat
 /// Example value: `"2025-01-26T10:30:00Z"`
 pub const ANNOTATION_RNDC_ROTATED_AT: &str = "bindy.firestoned.io/rndc-rotated-at";
 
+/// Annotation on a `Bind9Instance` that requests an immediate RNDC key rotation.
+///
+/// Any non-blank value is a request; changing the value requests another one.
+/// The operator replaces the generated `{instance}-rndc-key` and rolls the
+/// instance's pods, whether or not `rndcKey.autoRotate` is set. This is the
+/// procedure for a suspected key compromise. It does not apply to a
+/// `rndcKey.secretRef` key, which the operator mirrors but does not own.
+///
+/// Example value: `"2026-12-29T10:00:00Z"` or `"incident-42"`
+pub const ANNOTATION_RNDC_ROTATE_REQUEST: &str = "bindy.firestoned.io/rotate-rndc-key";
+
+/// Annotation on the RNDC `Secret` recording the last
+/// [`ANNOTATION_RNDC_ROTATE_REQUEST`] value it was generated for, so one
+/// request rotates the key once.
+pub const ANNOTATION_RNDC_ROTATION_REQUEST_SERVED: &str =
+    "bindy.firestoned.io/rndc-rotation-request-served";
+
 /// The name of every RNDC key bindy writes, generated or mirrored from a
 /// `rndcKey.secretRef` (ADR-0023): the only key `named.conf`'s control
 /// channel accepts, rendered once into the cluster-shared configuration.

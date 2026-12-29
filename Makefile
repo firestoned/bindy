@@ -264,7 +264,11 @@ admission-policies-uninstall: ## Remove bindy ValidatingAdmissionPolicies
 
 # Exercises every fixture under deploy/admission-policies/tests/ via
 # kubectl --dry-run=server. Fixtures named accept-* must succeed; fixtures
-# named reject-* must fail. Requires the policies to be installed first.
+# named reject-* must be denied by the policy their header names
+# ("Should be REJECTED by <policy-name>"): a rejection by anything else, such
+# as the CRD schema, does not prove the policy matches. A fixture the schema
+# refuses before any policy runs names `crd-schema`. Requires the policies to
+# be installed first.
 admission-policies-test: ## Validate VAPs against accept/reject fixtures
 	@echo "Testing ValidatingAdmissionPolicies against fixtures..."
 	@kubectl apply -f deploy/admission-policies/tests/setup/ >/dev/null
@@ -282,12 +286,23 @@ admission-policies-test: ## Validate VAPs against accept/reject fixtures
 	done; \
 	for f in deploy/admission-policies/tests/reject-*.yaml; do \
 	  as_flag=$$(grep -oE -- '--as=[^ ]+' "$$f" 2>/dev/null | head -1); \
-	  echo "  [REJECT] $$f $$as_flag"; \
-	  if kubectl apply --dry-run=server $$as_flag -f "$$f" >/dev/null 2>&1; then \
+	  policy=$$(sed -nE 's/^# Should be REJECTED by `?([a-z0-9-]+).*/\1/p' "$$f" | head -1); \
+	  echo "  [REJECT] $$f $$as_flag (by $${policy:-?})"; \
+	  if [ -z "$$policy" ]; then \
+	    echo "    ✗ FAIL: header must name the policy (# Should be REJECTED by <policy-name>)"; \
+	    fail=1; continue; \
+	  fi; \
+	  if out=$$(kubectl apply --dry-run=server $$as_flag -f "$$f" 2>&1); then \
 	    echo "    ✗ FAIL: expected reject, got accept"; \
 	    fail=1; \
+	  elif [ "$$policy" = crd-schema ] && echo "$$out" | grep -q " is invalid: "; then \
+	    echo "    ✓ rejected by the CRD schema"; \
+	  elif echo "$$out" | grep -q "'$$policy'"; then \
+	    echo "    ✓ rejected by $$policy"; \
 	  else \
-	    echo "    ✓ rejected as expected"; \
+	    echo "    ✗ FAIL: rejected, but not by $$policy:"; \
+	    echo "$$out" | sed 's/^/      /'; \
+	    fail=1; \
 	  fi; \
 	done; \
 	if [ $$fail -ne 0 ]; then echo "✗ Admission policy tests FAILED."; exit 1; fi; \
@@ -1206,11 +1221,18 @@ sign-verify-install: ## Install Cosign for signing and verification
 		echo "✓ Cosign installed successfully"; \
 	fi
 
+rebuild-release-images-validate: ## Refuse rebuild-release-images inputs outside v0.3.0..v0.5.x (TAGS, ALIASES)
+	@TAGS="$(TAGS)" ALIASES='$(ALIASES)' ./scripts/validate-rebuild-inputs.sh
+
 verify-image: ## Verify container image signature (usage: make verify-image IMAGE_TAG=v0.1.0)
 	@echo "Verifying signature for image: $(REGISTRY)/$(IMAGE_REPOSITORY):$(IMAGE_TAG)"
 	@command -v cosign >/dev/null 2>&1 || { echo "Error: cosign not found. Run 'make sign-verify-install' first."; exit 1; }
-	@cosign verify \
-		--certificate-identity-regexp='$(SIGNER_IDENTITY_REGEXP)' \
+	@case "$(IMAGE_TAG)" in \
+	  v0.[345]|v0.[345][.-]*) signer='$(SIGNER_IDENTITY_REGEXP)' ;; \
+	  *) signer='$(SIGNER_RELEASE_IDENTITY_REGEXP)' ;; \
+	esac; \
+	cosign verify \
+		--certificate-identity-regexp="$$signer" \
 		--certificate-oidc-issuer='https://token.actions.githubusercontent.com' \
 		$(REGISTRY)/$(IMAGE_REPOSITORY):$(IMAGE_TAG) | jq .
 	@echo "✓ Image signature verified successfully"
@@ -1232,7 +1254,7 @@ verify-binary: ## Verify binary tarball signature (usage: make verify-binary TAR
 	@command -v cosign >/dev/null 2>&1 || { echo "Error: cosign not found. Run 'make sign-verify-install' first."; exit 1; }
 	@cosign verify-blob \
 		--bundle "$(TARBALL).bundle" \
-		--certificate-identity-regexp='$(SIGNER_IDENTITY_REGEXP)' \
+		--certificate-identity-regexp='$(SIGNER_RELEASE_IDENTITY_REGEXP)' \
 		--certificate-oidc-issuer='https://token.actions.githubusercontent.com' \
 		"$(TARBALL)"
 	@echo "✓ Binary signature verified successfully"
@@ -1269,6 +1291,10 @@ CYCLONEDX_PREDICATE  := https://cyclonedx.org/bom
 # rebuild-release-images.yaml on main. Anchor all three so a fork or a
 # similarly named repository cannot satisfy verification.
 SIGNER_IDENTITY_REGEXP := ^https://github\.com/firestoned/bindy/\.github/workflows/((build|release)\.yaml@refs/tags/|rebuild-release-images\.yaml@refs/heads/main$$)
+# The release identity alone. Binaries are never rebuilt, and an image tag
+# outside the recovery scope (v0.3.0 to v0.5.x, scripts/validate-rebuild-inputs.sh)
+# must carry a release signature: the rebuild identity cannot vouch for it.
+SIGNER_RELEASE_IDENTITY_REGEXP := ^https://github\.com/firestoned/bindy/\.github/workflows/(build|release)\.yaml@refs/tags/
 
 sbom-generate: ## Generate the bindy binary SBOM locally (usage: make sbom-generate SBOM_TARGET=x86_64-unknown-linux-gnu)
 	@command -v cargo-cyclonedx >/dev/null 2>&1 || { echo "Error: cargo-cyclonedx not found. Run 'cargo install cargo-cyclonedx --locked --version 0.5.9'."; exit 1; }

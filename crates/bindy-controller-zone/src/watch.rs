@@ -95,7 +95,12 @@ pub(crate) fn zones_contending_for_name(
     zones
         .iter()
         .filter(|zone| !(zone.namespace() == changed_namespace && zone.name_any() == changed_name))
-        .filter(|zone| zone.spec.zone_name == changed.spec.zone_name || reports_duplicate(zone))
+        .filter(|zone| {
+            crate::dnszone::validation::zone_names_match(
+                &zone.spec.zone_name,
+                &changed.spec.zone_name,
+            ) || reports_duplicate(zone)
+        })
         .filter_map(|zone| {
             let namespace = zone.namespace()?;
             Some(ObjectRef::new(&zone.name_any()).within(&namespace))

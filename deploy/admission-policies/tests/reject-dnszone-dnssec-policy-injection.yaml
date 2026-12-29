@@ -1,6 +1,7 @@
-# Should be REJECTED by bindy-dnssec-policy-validation (and by the CRD schema
-# pattern): dnssecPolicy contains '"', ';', '{', '}' — a BIND config injection
-# payload that would break out of the quoted `dnssec-policy "<name>"` literal.
+# Should be REJECTED by crd-schema (its pattern on dnssecPolicy runs before any
+# policy; bindy-dnssec-policy-validation is the backstop): dnssecPolicy contains
+# '"', ';', '{', '}', a BIND config injection payload that would break out of
+# the quoted `dnssec-policy "<name>"` literal.
 apiVersion: bindy.firestoned.io/v1beta1
 kind: DNSZone
 metadata:

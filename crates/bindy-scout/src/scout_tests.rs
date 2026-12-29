@@ -14,9 +14,10 @@ mod tests {
     };
     use crate::scout::{
         arecord_label_selector, authorizing_zone, check_zone_authorization, cleanup_grace_expired,
-        derive_record_name, dns_name_record_cr_name, env_or, gateway_addresses_as_ips,
-        gateway_parent_refs, get_record_name_annotation, get_zone_annotation, is_arecord_enabled,
-        is_being_deleted, is_loadbalancer_service, is_scout_opted_in, is_valid_zone_label_value,
+        derive_record_name, dns_name_record_cr_name, env_or, first_unpublishable_ip,
+        gateway_addresses_as_ips, gateway_parent_refs, get_record_name_annotation,
+        get_zone_annotation, is_arecord_enabled, is_being_deleted, is_loadbalancer_service,
+        is_publishable_ipv4, is_scout_opted_in, is_valid_zone_label_value,
         legacy_arecord_label_selector, name_identity_hash, parse_gateway_service_entry,
         parse_gateway_services, parse_ttl_annotation, resolve_ips_from_annotation,
         resolve_ips_from_lb_status, resolve_ips_from_service_lb_status, resolve_record_name,
@@ -436,6 +437,70 @@ mod tests {
     fn test_resolve_ips_from_annotation_missing() {
         let annotations = BTreeMap::new();
         assert_eq!(resolve_ips_from_annotation(&annotations), None);
+    }
+
+    #[test]
+    fn annotation_addresses_that_are_never_routable_service_targets_are_dropped() {
+        let mut annotations = BTreeMap::new();
+        annotations.insert(
+            "bindy.firestoned.io/ip".to_string(),
+            "169.254.169.254,127.0.0.1,0.0.0.0,224.0.0.1,255.255.255.255,10.0.0.1".to_string(),
+        );
+        assert_eq!(
+            resolve_ips_from_annotation(&annotations),
+            Some(vec!["10.0.0.1".to_string()])
+        );
+    }
+
+    #[test]
+    fn an_annotation_of_only_unpublishable_addresses_yields_none() {
+        let mut annotations = BTreeMap::new();
+        annotations.insert(
+            "bindy.firestoned.io/ip".to_string(),
+            "169.254.169.254, 127.0.0.53".to_string(),
+        );
+        assert_eq!(resolve_ips_from_annotation(&annotations), None);
+    }
+
+    #[test]
+    fn publishable_addresses_exclude_loopback_link_local_and_special_purpose() {
+        for blocked in [
+            "127.0.0.1",
+            "127.1.2.3",
+            "169.254.169.254",
+            "169.254.0.1",
+            "0.0.0.0",
+            "224.0.0.251",
+            "239.255.255.250",
+            "255.255.255.255",
+        ] {
+            let ip: std::net::Ipv4Addr = blocked.parse().expect("test literal");
+            assert!(
+                !is_publishable_ipv4(ip),
+                "{blocked} must not be publishable"
+            );
+        }
+        for allowed in [
+            "10.0.0.1",
+            "172.16.5.4",
+            "192.168.1.10",
+            "203.0.113.7",
+            "8.8.8.8",
+        ] {
+            let ip: std::net::Ipv4Addr = allowed.parse().expect("test literal");
+            assert!(is_publishable_ipv4(ip), "{allowed} must be publishable");
+        }
+    }
+
+    #[test]
+    fn first_unpublishable_ip_finds_a_discovered_special_address() {
+        let ips = vec!["10.0.0.1".to_string(), "169.254.169.254".to_string()];
+        assert_eq!(
+            first_unpublishable_ip(&ips),
+            Some("169.254.169.254".to_string())
+        );
+        let ok = vec!["10.0.0.1".to_string(), "192.168.1.2".to_string()];
+        assert_eq!(first_unpublishable_ip(&ok), None);
     }
 
     #[test]

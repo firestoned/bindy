@@ -71,11 +71,12 @@ spec:
       expression: |
         ['BIND_API_TOKEN', 'DISABLE_AUTH', 'BIND_ALLOW_ANY_SERVICEACCOUNT',
          'BIND_ALLOWED_SERVICE_ACCOUNTS', 'BIND_ALLOWED_NAMESPACES',
-         'BIND_TOKEN_AUDIENCES', 'BIND_ZONE_DIR', 'RNDC_SECRET',
-         'RNDC_ALGORITHM', 'RNDC_KEY_NAME']
+         'BIND_TOKEN_AUDIENCES', 'BIND_ZONE_DIR', 'BIND_KEY_DIR',
+         'BIND_API_ADDRESS', 'API_PORT', 'BINDCAR_ALLOW_INSECURE_AUTH',
+         'RNDC_SECRET', 'RNDC_ALGORITHM', 'RNDC_KEY_NAME', 'RNDC_SERVER']
     # Whole families the operator owns.
     - name: reservedPrefixes
-      expression: "['BIND_TLS_', 'KUBE_']"
+      expression: "['BIND_TLS_', 'KUBE_', 'NSUPDATE_']"
   validations:
     - expression: |
         !variables.envNames.exists(n, n in variables.reservedNames)
@@ -83,8 +84,9 @@ spec:
         bindcarConfig.envVars may not set an operator-managed variable
         (BIND_API_TOKEN, DISABLE_AUTH, BIND_ALLOW_ANY_SERVICEACCOUNT,
         BIND_ALLOWED_SERVICE_ACCOUNTS, BIND_ALLOWED_NAMESPACES,
-        BIND_TOKEN_AUDIENCES, BIND_ZONE_DIR, RNDC_SECRET, RNDC_ALGORITHM,
-        RNDC_KEY_NAME). The kubelet honours the last duplicate, so such an entry
+        BIND_TOKEN_AUDIENCES, BIND_ZONE_DIR, BIND_KEY_DIR, BIND_API_ADDRESS,
+        API_PORT, BINDCAR_ALLOW_INSECURE_AUTH, RNDC_SECRET, RNDC_ALGORITHM,
+        RNDC_KEY_NAME, RNDC_SERVER). The kubelet honours the last duplicate, so such an entry
         would override the operator's value and can disable sidecar
         authentication.
       reason: Forbidden
@@ -93,7 +95,8 @@ spec:
           variables.reservedPrefixes.exists(p, n.startsWith(p)))
       message: >-
         bindcarConfig.envVars may not set a variable in an operator-managed
-        namespace (BIND_TLS_*, KUBE_*). BIND_TLS_* controls the sidecar's TLS
-        identity and certificate reload; KUBE_* can repoint TokenReview at
-        another API server.
+        namespace (BIND_TLS_*, KUBE_*, NSUPDATE_*). BIND_TLS_* controls the
+        sidecar's TLS identity and certificate reload; KUBE_* can repoint
+        TokenReview at another API server; NSUPDATE_* names the DNS UPDATE
+        target and key.
       reason: Forbidden

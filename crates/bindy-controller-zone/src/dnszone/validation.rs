@@ -81,8 +81,10 @@ pub fn check_for_duplicate_zones(
             continue;
         }
 
-        // Skip if zone name doesn't match.
-        if other_zone.spec.zone_name != *zone_name {
+        // Skip if zone name doesn't match. DNS names compare without regard
+        // to ASCII case or a trailing root dot, and BIND9 does the same, so
+        // `EXAMPLE.com` and `example.com` are one zone on a shared instance.
+        if !zone_names_match(&other_zone.spec.zone_name, zone_name) {
             continue;
         }
 
@@ -145,6 +147,50 @@ pub fn check_for_duplicate_zones(
             conflicting_zones,
         })
     }
+}
+
+/// Whether two zone names name the same DNS zone.
+///
+/// DNS names compare without regard to ASCII case (RFC 4343), and a trailing
+/// root dot does not change the name. BIND9 looks zones up the same way, so
+/// two `DNSZone` resources whose names differ only in case or a trailing dot
+/// address one zone on a shared instance and must contend for it.
+///
+/// # Arguments
+///
+/// * `a` - A zone name as written in a `DNSZone` spec
+/// * `b` - Another zone name
+///
+/// # Returns
+///
+/// `true` when both name the same zone.
+#[must_use]
+pub fn zone_names_match(a: &str, b: &str) -> bool {
+    let trim_root = |name: &str| name.strip_suffix('.').unwrap_or(name).to_owned();
+    trim_root(a).eq_ignore_ascii_case(&trim_root(b))
+}
+
+/// Whether deleting this `DNSZone` may remove its zone from BIND9.
+///
+/// A zone that lost the duplicate check never owned the zone on BIND9: the
+/// zone there belongs to the claimant that won. Its finalizer must release
+/// the resource without touching BIND9, or deleting the loser would delete
+/// the winner's zone.
+///
+/// # Arguments
+///
+/// * `dnszone` - The `DNSZone` being finalized
+/// * `zones_store` - Every `DNSZone` the operator watches
+///
+/// # Returns
+///
+/// `true` when no older claimant holds the zone name.
+#[must_use]
+pub fn cleanup_may_remove_zone_from_bind9(
+    dnszone: &DNSZone,
+    zones_store: &crate::context::MultiStore<DNSZone>,
+) -> bool {
+    check_for_duplicate_zones(dnszone, zones_store).is_none()
 }
 
 #[cfg(test)]

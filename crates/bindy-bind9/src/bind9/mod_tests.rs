@@ -21,6 +21,33 @@ mod tests {
     }
 
     #[test]
+    fn the_bindcar_token_is_read_from_the_projected_file() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("token");
+        std::fs::write(&path, "projected-bindcar-token").expect("write token");
+
+        let token = Bind9Manager::read_bindcar_token(path.to_str().expect("utf-8 path"))
+            .expect("token file is readable");
+        assert_eq!(token, "projected-bindcar-token");
+    }
+
+    #[test]
+    fn a_missing_bindcar_token_is_an_error_naming_the_path() {
+        // No fallback to the API-audience ServiceAccount token: that token
+        // carries the operator's full RBAC and must never be sent to a sidecar.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("absent-token");
+        let path = path.to_str().expect("utf-8 path");
+
+        let err = Bind9Manager::read_bindcar_token(path)
+            .expect_err("a missing projected token must not fall back to another token");
+        assert!(
+            format!("{err:#}").contains(path),
+            "the error must name the missing file: {err:#}"
+        );
+    }
+
+    #[test]
     fn test_bind9_manager_creation() {
         ensure_crypto_provider();
         let manager = Bind9Manager::new();

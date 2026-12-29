@@ -1,3 +1,38 @@
+## [2026-12-29 18:00] - Hardening batch: zone names, Scout addresses, bindcar token and env, RNDC rollouts, image provenance, rebuild workflow
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `crates/bindy-controller-zone/src/dnszone/validation.rs`, `watch.rs`, `dnszone.rs`: zone names compare case-insensitively and ignore a trailing root dot (`zone_names_match`, RFC 4343), in the duplicate-zone rule and the zone watch; deleting a `DNSZone` that does not own its zone name leaves BIND untouched (`cleanup_may_remove_zone_from_bind9`).
+- `crates/bindy-scout/src/scout.rs`, `pipeline.rs`: Scout never publishes loopback, link-local, unspecified, broadcast or multicast IPv4 addresses (`is_publishable_ipv4`); dropped from the IP annotation, refused from discovered sources, independent of `--allowed-ip-ranges`.
+- `crates/bindy-bind9/src/bind9/mod.rs`, `types.rs`: the operator sends bindcar only the projected `bindcar`-audience token (`read_bindcar_token`); a missing token file is an error naming the path. Removed `SERVICE_ACCOUNT_TOKEN_PATH` and the fallback to it.
+- `crates/bindy-bind9/src/bind9_resources/sidecar.rs`, `deploy/admission-policies/19-bindy-bindcar-env-policy.yaml`: reserved bindcar env names gain `BIND_KEY_DIR`, `BIND_API_ADDRESS`, `API_PORT`, `BINDCAR_ALLOW_INSECURE_AUTH`, `RNDC_SERVER` and the `NSUPDATE_` prefix.
+- `crates/bindy-controller-instance/src/bind9instance/resources.rs`, `crates/bindy-api/src/constants.rs`: every generated RNDC key the operator writes rolls the instance's Deployment, including one regenerated after the Secret was deleted. New `Bind9Instance` annotation `bindy.firestoned.io/rotate-rndc-key` replaces the key and rolls the pods on demand, regardless of `autoRotate`; the Secret records the request it served (`bindy.firestoned.io/rndc-rotation-request-served`), kept through scheduled rotations.
+- `deploy/admission-policies/15-bindy-image-provenance-policy.yaml`, `07-bindy-pod-shape-policy.yaml`: read the cluster-level bindcar image at `spec.global.bindcarConfig.image`; removed `spec.common` paths, which never exist on the wire (the cluster specs are flattened).
+- `deploy/admission-policies/tests/`: new fixtures for the cluster and provider bindcar image and `BINDCAR_ALLOW_INSECURE_AUTH`; every reject fixture names the policy that must deny it.
+- `Makefile` `admission-policies-test`: a reject fixture passes only when the policy its header names denied it (a CRD schema rejection no longer counts).
+- `.github/workflows/rebuild-release-images.yaml`, `scripts/validate-rebuild-inputs.sh`, `Makefile`: the rebuild workflow validates its inputs first (`make rebuild-release-images-validate`: existing tags v0.3.0 to v0.5.x, each alias only its own minor), checks out `refs/tags/<tag>`, and runs in the `release-recovery` environment. `make verify-image` accepts the rebuild signature only for v0.3 to v0.5 tags; `make verify-binary` accepts only the release identity (`SIGNER_RELEASE_IDENTITY_REGEXP`).
+- `docs/adr/0030-per-instance-bindcar-token-audience.md`, `0031-dns-zone-name-ownership.md`, `0032-tsig-authenticated-zone-transfers.md`: new ADRs, Proposed, not implemented.
+- Docs: `docs/src/guide/rndc-key-rotation.md` (manual rotation now uses the instance annotation; Secret name `{instance}-rndc-key`), `docs/src/operations/rndc-key-rotation-migration.md`, `docs/src/operations/env-vars.md` (full reserved list), `docs/src/security/signed-releases.md`, `docs/src/compliance/slsa.md`, `docs/src/security/threat-model.md` (v1.34: M-76 to M-81, M-35 narrowed; targeted update, not a full pass).
+- Docs: `spec.rndcSecretRefs` marked not implemented (transfers are authorized by address; ADR-0032) in `docs/src/advanced/zone-transfers.md`, `docs/src/reference/bind9cluster-spec.md`, `docs/src/concepts/bind9cluster.md`.
+- `tests/regression_test.sh`: Phase A requires each reject fixture to be denied by the policy it names, as the Makefile harness does. Three fixtures (`reject-bind9cluster-dnssec-param-injection`, `reject-dnszone-dnssec-policy-injection`, `reject-dnszone-leading-dot`) are refused by the CRD schema pattern before any policy runs; they now name `crd-schema`, and the harnesses require a schema rejection for them.
+
+### Why
+Hardening from an internal review. The previous manual rotation procedure (back-dating `rndc-created-at`) did nothing: rotation keys off `rndc-rotate-at` and only with `autoRotate`.
+
+### Tests
+- New unit tests in `validation_tests.rs`, `watch_tests.rs`, `scout_tests.rs`, `bind9/mod_tests.rs`, `bind9_resources_tests.rs`, `bind9instance/resources_tests.rs`, each seen failing first. `cargo fmt`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` pass.
+- `scripts/validate-rebuild-inputs.sh` exercised by hand against accepted and refused inputs; `actionlint` clean.
+- Not yet run: `make admission-policies-test` on a cluster, and the kind e2e / chaos suite.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
+Operators that never projected the `bindcar`-audience token (deploy manifests have since v0.7) lose bindcar access instead of falling back; tenant `bindcarConfig.envVars` entries for the newly reserved names are dropped, and admission policy 19 refuses them. The `release-recovery` GitHub environment must be created with required reviewers before the rebuild workflow can run.
+
 ## [2026-12-29 13:20] - gitleaks: drop the blanket base64 allowlist
 
 **Author:** Erick Bourgeois

@@ -536,4 +536,105 @@ mod tests {
         assert!(names.contains(&"zone1".to_string()));
         assert!(names.contains(&"zone2".to_string()));
     }
+
+    // ========================================================================
+    // Zone names compare as DNS names: ASCII case and a trailing root dot are
+    // not significant (RFC 4343), so two spellings of one name are one zone.
+    // ========================================================================
+
+    use crate::dnszone::validation::{cleanup_may_remove_zone_from_bind9, zone_names_match};
+
+    #[test]
+    fn zone_names_match_ignores_ascii_case() {
+        assert!(zone_names_match("example.com", "EXAMPLE.COM"));
+        assert!(zone_names_match("Example.Com", "example.com"));
+    }
+
+    #[test]
+    fn zone_names_match_ignores_a_trailing_root_dot() {
+        assert!(zone_names_match("example.com.", "example.com"));
+        assert!(zone_names_match("EXAMPLE.com.", "example.COM"));
+    }
+
+    #[test]
+    fn zone_names_match_rejects_different_names() {
+        assert!(!zone_names_match("example.com", "example.org"));
+        assert!(!zone_names_match("www.example.com", "example.com"));
+        assert!(!zone_names_match("example.com", "example.com.."));
+    }
+
+    #[test]
+    fn a_case_variant_of_a_claimed_zone_is_a_duplicate() {
+        let (store, mut writer) = kube::runtime::reflector::store::<crate::crd::DNSZone>();
+        // team-a sorts first, so with no timestamps it is the older claimant.
+        writer.apply_watcher_event(&kube::runtime::watcher::Event::Apply(
+            create_zone_with_status("owner", "team-a", "example.com", &[]),
+        ));
+
+        let variant = create_zone_with_status("variant", "team-b", "EXAMPLE.com", &[]);
+        let result = check_for_duplicate_zones(&variant, &single_shard(store));
+
+        let info = result.expect("a case variant must conflict with the claimed zone");
+        assert_eq!(info.conflicting_zones.len(), 1);
+        assert_eq!(info.conflicting_zones[0].namespace, "team-a");
+        assert_eq!(info.conflicting_zones[0].name, "owner");
+    }
+
+    #[test]
+    fn a_trailing_dot_variant_of_a_claimed_zone_is_a_duplicate() {
+        let (store, mut writer) = kube::runtime::reflector::store::<crate::crd::DNSZone>();
+        writer.apply_watcher_event(&kube::runtime::watcher::Event::Apply(
+            create_zone_with_status("owner", "team-a", "example.com", &[]),
+        ));
+
+        let variant = create_zone_with_status("variant", "team-b", "example.com.", &[]);
+
+        assert!(check_for_duplicate_zones(&variant, &single_shard(store)).is_some());
+    }
+
+    #[test]
+    fn cleanup_leaves_bind9_alone_for_a_zone_that_lost_the_name() {
+        let (store, mut writer) = kube::runtime::reflector::store::<crate::crd::DNSZone>();
+        writer.apply_watcher_event(&kube::runtime::watcher::Event::Apply(
+            create_zone_with_status("owner", "team-a", "example.com", &[]),
+        ));
+
+        let loser = create_zone_with_status("loser", "team-b", "example.com", &[]);
+        assert!(!cleanup_may_remove_zone_from_bind9(
+            &loser,
+            &single_shard(store.clone())
+        ));
+
+        let case_loser = create_zone_with_status("case-loser", "team-b", "Example.COM", &[]);
+        assert!(!cleanup_may_remove_zone_from_bind9(
+            &case_loser,
+            &single_shard(store)
+        ));
+    }
+
+    #[test]
+    fn cleanup_removes_the_zone_for_its_owner() {
+        let (store, mut writer) = kube::runtime::reflector::store::<crate::crd::DNSZone>();
+        let owner = create_zone_with_status("owner", "team-a", "example.com", &[]);
+        writer.apply_watcher_event(&kube::runtime::watcher::Event::Apply(owner.clone()));
+        writer.apply_watcher_event(&kube::runtime::watcher::Event::Apply(
+            create_zone_with_status("loser", "team-b", "example.com", &[]),
+        ));
+
+        assert!(cleanup_may_remove_zone_from_bind9(
+            &owner,
+            &single_shard(store)
+        ));
+    }
+
+    #[test]
+    fn cleanup_removes_a_zone_nobody_else_claims() {
+        let (store, _writer) = kube::runtime::reflector::store::<crate::crd::DNSZone>();
+        let only = create_zone_with_status("only", "team-a", "example.com", &[]);
+
+        assert!(cleanup_may_remove_zone_from_bind9(
+            &only,
+            &single_shard(store)
+        ));
+    }
 }

@@ -369,7 +369,7 @@ status:
 ### Check Secret Annotations
 
 ```bash
-kubectl get secret dns-primary-rndc -n bindy-system -o yaml
+kubectl get secret dns-primary-rndc-key -n <instance-namespace> -o yaml
 ```
 
 **Annotations:**
@@ -391,8 +391,8 @@ kubectl logs -n bindy-system -l app.kubernetes.io/name=bindy-operator | grep "Ro
 **Expected Logs:**
 
 ```
-INFO Rotating RNDC Secret bindy-system/dns-primary-rndc (rotation #5)
-INFO Successfully rotated RNDC Secret bindy-system/dns-primary-rndc (rotation #5)
+INFO Rotating RNDC Secret <instance-namespace>/dns-primary-rndc-key (rotation #5)
+INFO Successfully rotated RNDC Secret <instance-namespace>/dns-primary-rndc-key (rotation #5)
 INFO Triggered Deployment bindy-system/dns-primary rollout after RNDC rotation
 ```
 
@@ -400,26 +400,43 @@ INFO Triggered Deployment bindy-system/dns-primary rollout after RNDC rotation
 
 ## Manual Rotation Trigger
 
-To force immediate rotation (e.g., suspected key compromise):
-
-1. **Update the `created-at` annotation to a past timestamp**:
+To replace a generated key immediately (for example, on a suspected
+compromise), annotate the **`Bind9Instance`**. Any non-blank value is a
+request; set a new value to request another rotation.
 
 ```bash
-kubectl annotate secret dns-primary-rndc \
-  bindy.firestoned.io/rndc-created-at="2020-01-01T00:00:00Z" \
+kubectl annotate bind9instance dns-primary \
+  bindy.firestoned.io/rotate-rndc-key="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --overwrite \
-  -n bindy-system
+  -n <instance-namespace>
 ```
 
-2. **Wait for next reconciliation** (usually within 30-60 seconds)
+The operator reacts to the annotation change at once (no polling interval):
 
-3. **Verify rotation occurred**:
+1. It deletes and regenerates `dns-primary-rndc-key` in the instance's
+   namespace, whether or not `autoRotate` is set.
+2. It records the request on the new Secret
+   (`bindy.firestoned.io/rndc-rotation-request-served`), so one request
+   rotates the key once.
+3. It rolls the instance's Deployment, so every pod loads the new key. The
+   old key stops working as each old pod terminates.
+
+Verify:
 
 ```bash
-kubectl get secret dns-primary-rndc -n bindy-system -o jsonpath='{.metadata.annotations.bindy\.firestoned\.io/rndc-rotation-count}'
+kubectl get secret dns-primary-rndc-key -n <instance-namespace> \
+  -o jsonpath='{.metadata.annotations.bindy\.firestoned\.io/rndc-rotation-request-served}'
+kubectl rollout status deployment/dns-primary -n <instance-namespace>
 ```
 
-**Result**: Rotation count increments, new key generated, pods restart.
+!!! note
+    This applies to keys the operator generates. A `rndcKey.secretRef` key
+    belongs to you: replace the data in your Secret, and the operator mirrors
+    it into `dns-primary-rndc-key` and rolls the pods.
+
+Deleting `dns-primary-rndc-key` by hand also produces a new key and a
+rollout, but the annotation is the supported path: it leaves an audit trail
+on both objects.
 
 ---
 
@@ -433,7 +450,7 @@ kubectl get secret dns-primary-rndc -n bindy-system -o jsonpath='{.metadata.anno
 
 1. **Rate limiting**: Check if last rotation was < 1 hour ago
    ```bash
-   kubectl get secret dns-primary-rndc -n bindy-system -o jsonpath='{.metadata.annotations.bindy\.firestoned\.io/rndc-created-at}'
+   kubectl get secret dns-primary-rndc-key -n <instance-namespace> -o jsonpath='{.metadata.annotations.bindy\.firestoned\.io/rndc-created-at}'
    ```
 
 2. **Auto-rotation disabled**: Verify `autoRotate: true`

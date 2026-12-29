@@ -1,0 +1,15 @@
+# Should be REJECTED by bindy-bindcar-env-validation: BINDCAR_ALLOW_INSECURE_AUTH
+# lets bindcar send TokenReview requests over plain HTTP. It is operator-managed.
+apiVersion: bindy.firestoned.io/v1beta1
+kind: Bind9Instance
+metadata:
+  name: vap-test-bindcar-env-insecure-auth
+  namespace: bindy-system
+spec:
+  clusterRef: ""
+  role: primary
+  replicas: 1
+  bindcarConfig:
+    envVars:
+      - name: BINDCAR_ALLOW_INSECURE_AUTH
+        value: "true"

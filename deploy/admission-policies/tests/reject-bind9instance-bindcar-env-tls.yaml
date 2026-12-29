@@ -1,4 +1,4 @@
-# Should be REJECTED: BIND_TLS_* is operator-managed. BIND_TLS_CERT substitutes
+# Should be REJECTED by bindy-bindcar-env-validation: BIND_TLS_* is operator-managed. BIND_TLS_CERT substitutes
 # the server's identity; BIND_TLS_RELOAD_INTERVAL=0 pins a certificate that is
 # being rotated away from.
 apiVersion: bindy.firestoned.io/v1beta1

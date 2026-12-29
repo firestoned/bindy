@@ -1,7 +1,8 @@
-# Should be REJECTED by bindy-dnssec-policy-validation (and by the CRD schema
-# pattern): global.dnssec.signing.kskLifetime contains ';', '{', '}', '"' — a
-# BIND config injection payload that would break out of the unquoted
-# `dnssec-policy { ... }` block where the lifetime is interpolated (B-6b).
+# Should be REJECTED by crd-schema (its pattern on kskLifetime runs before any
+# policy; bindy-dnssec-policy-validation is the backstop):
+# global.dnssec.signing.kskLifetime contains ';', '{', '}', '"', a BIND config
+# injection payload that would break out of the unquoted `dnssec-policy { ... }`
+# block where the lifetime is interpolated (B-6b).
 apiVersion: bindy.firestoned.io/v1beta1
 kind: Bind9Cluster
 metadata:
