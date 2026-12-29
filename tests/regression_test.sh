@@ -230,14 +230,28 @@ phase_a() {
         fi
     done
 
+    # A reject fixture names the policy that must deny it
+    # ("# Should be REJECTED by <policy>"). A rejection by anything else, such
+    # as the CRD schema, does not prove the policy matches the object. A
+    # fixture the schema refuses before any policy runs names `crd-schema`.
+    local policy out
     for fixture in "${PROJECT_ROOT}"/deploy/admission-policies/tests/reject-*.yaml; do
         name="reject fixture: $(basename "$fixture")"
         as_flag="$(fixture_as_flag "$fixture")"
+        policy="$(sed -nE 's/^# Should be REJECTED by `?([a-z0-9-]+).*/\1/p' "$fixture" | head -1)"
+        if [ -z "$policy" ]; then
+            fail "$name" "header does not name the rejecting policy"
+            continue
+        fi
         # shellcheck disable=SC2086  # $as_flag is intentionally word-split (one token or none)
-        if ${KUBECTL} apply --dry-run=server $as_flag -f "$fixture" >/dev/null 2>&1; then
+        if out="$(${KUBECTL} apply --dry-run=server $as_flag -f "$fixture" 2>&1)"; then
             fail "$name${as_flag:+ (${as_flag})}" "expected rejection, got admission"
+        elif [ "$policy" = crd-schema ] && printf '%s' "$out" | grep -q " is invalid: "; then
+            pass "$name${as_flag:+ (${as_flag})} by the CRD schema"
+        elif printf '%s' "$out" | grep -q "'${policy}'"; then
+            pass "$name${as_flag:+ (${as_flag})} by ${policy}"
         else
-            pass "$name${as_flag:+ (${as_flag})}"
+            fail "$name${as_flag:+ (${as_flag})}" "rejected, but not by ${policy}: ${out}"
         fi
     done
 }

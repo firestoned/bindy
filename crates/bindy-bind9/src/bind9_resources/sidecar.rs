@@ -146,10 +146,18 @@ pub(crate) const BINDCAR_TLS_PATH: &str = "/etc/bindcar/tls";
 /// The `BIND_TLS_` prefix matters as much as the rest: repointing
 /// `BIND_TLS_CERT` substitutes the server's identity, and
 /// `BIND_TLS_RELOAD_INTERVAL=0` pins a certificate that is being rotated away
-/// from. See ADR-0004 and bindy guide 57 section 25.
-pub(crate) const RESERVED_BINDCAR_ENV_PREFIXES: &[&str] = &["BIND_TLS_", "KUBE_"];
+/// from. `NSUPDATE_*` names the DNS UPDATE target, port and key. See ADR-0004
+/// and bindy guide 57 section 25.
+pub(crate) const RESERVED_BINDCAR_ENV_PREFIXES: &[&str] = &["BIND_TLS_", "KUBE_", "NSUPDATE_"];
 
 /// Exact environment variable names the operator owns.
+///
+/// Covers every bindcar variable that changes authentication
+/// (`BINDCAR_ALLOW_INSECURE_AUTH` permits TokenReview over plain HTTP), where
+/// the sidecar listens (`BIND_API_ADDRESS`, `API_PORT`), the directories it
+/// writes (`BIND_ZONE_DIR`, `BIND_KEY_DIR`) and where it sends RNDC and DNS
+/// UPDATE traffic with which key (`RNDC_*`, `NSUPDATE_*`). Tuning knobs such as
+/// `RATE_LIMIT_REQUESTS`, `RUST_LOG` and `BIND_ENABLE_DOCS` stay tenant-settable.
 pub(crate) const RESERVED_BINDCAR_ENV_NAMES: &[&str] = &[
     "BIND_API_TOKEN",
     "DISABLE_AUTH",
@@ -158,9 +166,14 @@ pub(crate) const RESERVED_BINDCAR_ENV_NAMES: &[&str] = &[
     "BIND_ALLOWED_NAMESPACES",
     "BIND_TOKEN_AUDIENCES",
     "BIND_ZONE_DIR",
+    "BIND_KEY_DIR",
+    "BIND_API_ADDRESS",
+    "API_PORT",
+    "BINDCAR_ALLOW_INSECURE_AUTH",
     "RNDC_SECRET",
     "RNDC_ALGORITHM",
     "RNDC_KEY_NAME",
+    "RNDC_SERVER",
 ];
 
 /// Whether `name` is an operator-reserved environment variable.

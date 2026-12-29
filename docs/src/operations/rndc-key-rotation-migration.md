@@ -103,12 +103,12 @@ spec:
 
 4. **Verify new Secret created**:
    ```bash
-   kubectl get secret dns-primary-rndc -n bindy-system -o yaml
+   kubectl get secret dns-primary-rndc-key -n bindy-system -o yaml
    ```
 
 5. **Check rotation annotations**:
    ```bash
-   kubectl get secret dns-primary-rndc -n bindy-system -o jsonpath='{.metadata.annotations}'
+   kubectl get secret dns-primary-rndc-key -n bindy-system -o jsonpath='{.metadata.annotations}'
    ```
 
    Expected:
@@ -252,19 +252,19 @@ spec:
 Wait for first rotation or trigger manual rotation:
 
 ```bash
-# Trigger manual rotation
-kubectl annotate secret dns-secondary-1-rndc \
-  bindy.firestoned.io/rndc-created-at="2020-01-01T00:00:00Z" \
+# Request a rotation on the instance (any new value is a new request)
+kubectl annotate bind9instance dns-secondary-1 \
+  bindy.firestoned.io/rotate-rndc-key="migration-check" \
   --overwrite \
   -n bindy-system
 
-# Wait 1 minute for reconciliation
-sleep 60
-
-# Verify rotation occurred
-kubectl get secret dns-secondary-1-rndc -n bindy-system -o jsonpath='{.metadata.annotations.bindy\.firestoned\.io/rndc-rotation-count}'
-# Output should be "1"
+# Verify the new key serves that request and the pods rolled
+kubectl get secret dns-secondary-1-rndc-key -n bindy-system -o jsonpath='{.metadata.annotations.bindy\.firestoned\.io/rndc-rotation-request-served}'
+# Output should be "migration-check"
+kubectl rollout status deployment/dns-secondary-1 -n bindy-system
 ```
+
+See [Manual Rotation Trigger](../guide/rndc-key-rotation.md#manual-rotation-trigger).
 
 **Step 3: Migrate remaining secondaries**
 
@@ -314,7 +314,7 @@ kubectl rollout restart deployment/dns-primary -n bindy-system
 **Step 4: Delete new Secret** (if created)
 
 ```bash
-kubectl delete secret dns-primary-rndc -n bindy-system
+kubectl delete secret dns-primary-rndc-key -n bindy-system
 ```
 
 ---
@@ -390,12 +390,12 @@ kubectl exec -n bindy-system deployment/dns-primary -- cat /etc/bind/rndc.key
 
 3. **Secret missing annotations**:
    ```bash
-   kubectl get secret dns-primary-rndc -n bindy-system -o jsonpath='{.metadata.annotations}'
+   kubectl get secret dns-primary-rndc-key -n bindy-system -o jsonpath='{.metadata.annotations}'
    ```
 
    If empty, manually add annotations (operator will update on next reconciliation):
    ```bash
-   kubectl annotate secret dns-primary-rndc \
+   kubectl annotate secret dns-primary-rndc-key \
      bindy.firestoned.io/rndc-created-at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
      bindy.firestoned.io/rndc-rotate-at="$(date -u -v+90d +%Y-%m-%dT%H:%M:%SZ)" \
      bindy.firestoned.io/rndc-rotation-count="0" \

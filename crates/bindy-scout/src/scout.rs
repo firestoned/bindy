@@ -1000,15 +1000,23 @@ pub(crate) fn resolve_ips_from_annotation(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .filter(|entry| {
-            if entry.parse::<std::net::Ipv4Addr>().is_ok() {
-                return true;
+            let Ok(ip) = entry.parse::<std::net::Ipv4Addr>() else {
+                warn!(
+                    annotation = ANNOTATION_IP,
+                    value = %entry,
+                    "Ignoring invalid IPv4 address in annotation: entries must be dotted-quad IPv4 (ARecord is IPv4-only)"
+                );
+                return false;
+            };
+            if !is_publishable_ipv4(ip) {
+                warn!(
+                    annotation = ANNOTATION_IP,
+                    value = %entry,
+                    "Ignoring address in annotation: loopback, link-local, unspecified, broadcast and multicast addresses are never published"
+                );
+                return false;
             }
-            warn!(
-                annotation = ANNOTATION_IP,
-                value = %entry,
-                "Ignoring invalid IPv4 address in annotation — entries must be dotted-quad IPv4 (ARecord is IPv4-only)"
-            );
-            false
+            true
         })
         .map(ToString::to_string)
         .collect();
@@ -1017,6 +1025,54 @@ pub(crate) fn resolve_ips_from_annotation(
     } else {
         Some(ips)
     }
+}
+
+/// Whether an IPv4 address may be published in a DNS record.
+///
+/// Loopback (`127.0.0.0/8`), link-local (`169.254.0.0/16`, which holds cloud
+/// metadata endpoints), unspecified, broadcast and multicast addresses never
+/// name a service another client should reach. A name pointing at one of them
+/// only redirects whoever resolves it to something local to that client, so
+/// Scout refuses them whatever `--allowed-ip-ranges` says. Private ranges stay
+/// publishable: internal DNS legitimately points at them.
+///
+/// # Arguments
+///
+/// * `ip` - The candidate address
+///
+/// # Returns
+///
+/// `true` when the address may appear in an A record.
+#[must_use]
+pub(crate) fn is_publishable_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    !(ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast())
+}
+
+/// The first address in `ips` that must not be published, if any.
+///
+/// Entries that do not parse as IPv4 are left to the existing parsers, which
+/// already drop them; this check only judges valid addresses.
+///
+/// # Arguments
+///
+/// * `ips` - Addresses resolved for a source (annotation, load balancer
+///   status, Gateway status or the configured defaults)
+///
+/// # Returns
+///
+/// The first address [`is_publishable_ipv4`] refuses, or `None`.
+#[must_use]
+pub(crate) fn first_unpublishable_ip(ips: &[String]) -> Option<String> {
+    ips.iter()
+        .find(|ip| {
+            ip.parse::<std::net::Ipv4Addr>()
+                .is_ok_and(|parsed| !is_publishable_ipv4(parsed))
+        })
+        .cloned()
 }
 
 /// Whether a `DNSZone` authorizes DNS records sourced from `source_namespace`.

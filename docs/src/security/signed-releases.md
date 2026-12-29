@@ -46,6 +46,22 @@ ISSUER='https://token.actions.githubusercontent.com'
 # SIGNER='^https://github\.com/firestoned/bindy/\.github/workflows/release\.yaml@refs/tags/'
 ```
 
+Images of releases v0.3.0 to v0.5.x were rebuilt after a registry cleanup by
+`rebuild-release-images.yaml` on `main`, and carry that workflow's signature:
+
+```bash
+# Rebuilt v0.3.x to v0.5.x images only:
+# SIGNER='^https://github\.com/firestoned/bindy/\.github/workflows/rebuild-release-images\.yaml@refs/heads/main$'
+```
+
+Accept the rebuild identity only for those tags. `make verify-image` does
+this for you: it accepts the rebuild signature for `v0.3`, `v0.4` and `v0.5`
+tags and requires a release signature for every other tag. The rebuild
+workflow refuses any tag outside that range
+(`make rebuild-release-images-validate`) and runs in a protected environment
+that needs a reviewer's approval, so its identity cannot vouch for a current
+release.
+
 ## Installing Cosign
 
 To verify signatures, install [Cosign](https://docs.sigstore.dev/cosign/installation):

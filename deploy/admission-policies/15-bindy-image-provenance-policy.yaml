@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # ValidatingAdmissionPolicy: enforce container-image PROVENANCE on the image
-# references a tenant can set through bindy CRDs (`spec.image.image` /
-# `spec.common.image.image` for the BIND9 operand, `spec.bindcarConfig.image` /
-# `spec.common.bindcarConfig.image` for the bindcar sidecar).
+# references a tenant can set through bindy CRDs (`spec.image.image` for the
+# BIND9 operand on every kind; `spec.bindcarConfig.image` on a Bind9Instance and
+# `spec.global.bindcarConfig.image` on a Bind9Cluster / ClusterBind9Provider for
+# the bindcar sidecar). The cluster specs flatten their common fields, so there
+# is no `spec.common` on the wire.
 #
 # Why: a namespace-tenant who can create a Bind9Instance chooses the images the
 # operator stamps into an operand Deployment. Without this policy they can pull
@@ -48,17 +50,18 @@ spec:
           - bind9instances
           - clusterbind9providers
   variables:
-    # Image overrides may appear directly under spec (Bind9Instance) or under
-    # the flattened spec.common (Bind9Cluster / ClusterBind9Provider) — same
-    # shape as the pod-shape policy's volume handling.
+    # The BIND9 image is `spec.image.image` on all three kinds (the cluster
+    # specs flatten their common fields to the top of spec). The bindcar image
+    # is `spec.bindcarConfig.image` on a Bind9Instance and
+    # `spec.global.bindcarConfig.image` on a Bind9Cluster / ClusterBind9Provider,
+    # which every instance of the cluster inherits.
     - name: bind9Images
       expression: |
-        [object.spec.?image.?image.orValue(''),
-         object.spec.?common.?image.?image.orValue('')].filter(i, i != '')
+        [object.spec.?image.?image.orValue('')].filter(i, i != '')
     - name: bindcarImages
       expression: |
         [object.spec.?bindcarConfig.?image.orValue(''),
-         object.spec.?common.?bindcarConfig.?image.orValue('')].filter(i, i != '')
+         object.spec.?global.?bindcarConfig.?image.orValue('')].filter(i, i != '')
     - name: allImages
       expression: "variables.bind9Images + variables.bindcarImages"
   validations:

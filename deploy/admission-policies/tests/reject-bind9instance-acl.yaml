@@ -1,4 +1,4 @@
-# Should be REJECTED: Bind9Instance.spec.config.allowQuery contains a
+# Should be REJECTED by bindy-acl-validation: Bind9Instance.spec.config.allowQuery contains a
 # semicolon which would break out of the named.conf options block.
 apiVersion: bindy.firestoned.io/v1beta1
 kind: Bind9Instance

@@ -189,7 +189,15 @@ spec:
 
 ### TSIG Authentication
 
-Use TSIG keys for authenticated transfers:
+!!! warning "Not implemented"
+    `spec.rndcSecretRefs` is accepted but not used: zone transfers between
+    bindy instances are authorized by pod address (`allowTransfer` and the
+    secondaries' primaries list), not by TSIG. TSIG-authenticated transfers
+    are designed in [ADR-0032](https://github.com/firestoned/bindy/blob/main/docs/adr/0032-tsig-authenticated-zone-transfers.md)
+    (Proposed), which deprecates this field. Restrict transfers by address and
+    network policy until then.
+
+The example below shows the field's shape only:
 
 ```yaml
 # 1. Create a Kubernetes Secret with RNDC/TSIG credentials
@@ -216,7 +224,6 @@ spec:
       algorithm: hmac-sha256  # Algorithm for this key
 ```
 
-The secret will be used for authenticated zone transfers between primary and secondary servers.
 
 ## Troubleshooting
 

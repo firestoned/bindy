@@ -1963,6 +1963,17 @@ pub async fn delete_dnszone(ctx: Arc<crate::context::Context>, dnszone: DNSZone)
 
     info!("Deleting DNSZone {}/{}", namespace, name);
 
+    // A zone that lost the duplicate check never owned the zone on BIND9;
+    // the older claimant does. Release the resource and leave BIND9 alone.
+    if !validation::cleanup_may_remove_zone_from_bind9(&dnszone, &ctx.stores.dnszones) {
+        info!(
+            "DNSZone {}/{} does not own zone {} (an older DNSZone claims it); \
+             leaving BIND9 untouched",
+            namespace, name, spec.zone_name
+        );
+        return Ok(());
+    }
+
     // Get instances from new architecture (spec.bind9Instances or status.bind9Instances)
     // If zone has no instances assigned (e.g., orphaned zone), still allow deletion
     let instance_refs = match validation::get_instances_from_zone(&dnszone, bind9_instances_store) {

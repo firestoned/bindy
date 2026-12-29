@@ -47,18 +47,16 @@ spec:
           - bind9instances
           - clusterbind9providers
   variables:
-    # Union every volumes / volumeMounts list anywhere in the spec.
-    # Bind9ClusterCommonSpec is flattened into Bind9Cluster.spec.common and
-    # ClusterBind9Provider.spec.common; Bind9InstanceSpec carries the same
-    # fields directly under spec.
+    # Volumes and mounts sit directly under spec on all three kinds:
+    # Bind9InstanceSpec declares them there, and Bind9ClusterSpec /
+    # ClusterBind9ProviderSpec flatten their common fields to the top of spec
+    # (there is no spec.common on the wire).
     - name: vols
       expression: |
-        object.spec.?volumes.orValue([]) +
-        object.spec.?common.?volumes.orValue([])
+        object.spec.?volumes.orValue([])
     - name: mounts
       expression: |
-        object.spec.?volumeMounts.orValue([]) +
-        object.spec.?common.?volumeMounts.orValue([])
+        object.spec.?volumeMounts.orValue([])
     - name: allowedSecretPrefix
       expression: "'bindy-'"
     - name: allowedConfigMapPrefix
@@ -68,16 +66,15 @@ spec:
     - name: allowedMountPrefixes
       expression: "['/data/', '/var/log/bind/']"
     # Collect every DNSSEC keysFrom.secretRef.name across the instance
-    # (spec.config), the flattened cluster common (spec.global), and the
-    # non-flattened form (spec.common.global). These Secrets are mounted into
+    # (spec.config) and the cluster / provider global config (spec.global, the
+    # flattened common fields). These Secrets are mounted into
     # the operand Pod outside spec.volumes, so they must obey the same
     # name-prefix allow-list (audit finding H2).
     - name: dnssecKeySecrets
       expression: |
         [
           object.spec.?config.?dnssec.?signing.?keysFrom.?secretRef.?name,
-          object.spec.?global.?dnssec.?signing.?keysFrom.?secretRef.?name,
-          object.spec.?common.?global.?dnssec.?signing.?keysFrom.?secretRef.?name
+          object.spec.?global.?dnssec.?signing.?keysFrom.?secretRef.?name
         ].filter(o, o.hasValue()).map(o, o.value())
     # Collect every RNDC key Secret reference, at every level each CRD
     # carries one (ADR-0023, Decision 6).
