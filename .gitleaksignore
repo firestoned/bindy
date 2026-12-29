@@ -1,0 +1,22 @@
+# Copyright (c) 2025 Erick Bourgeois, firestoned
+# SPDX-License-Identifier: Apache-2.0
+#
+# gitleaks findings in history reviewed as false positives, one fingerprint each
+# (commit:file:rule:line). Patterns belong in .gitleaks.toml; this is only for one-off
+# occurrences already committed. Every entry was checked: none is a live credential.
+
+# The RNDC Secret example in the Bind9Cluster docs (src/crd.rs and the CRD generated from it,
+# before the move to crates/ and deploy/operator/crds/): base64 of "transfer-key" and of a
+# "base64-encoded..." placeholder.
+bc7d5cbad77bdf6d407cd2c7eacddf928dca35b2:deploy/crds/bind9clusters.crd.yaml:generic-api-key:388
+bc7d5cbad77bdf6d407cd2c7eacddf928dca35b2:deploy/crds/bind9clusters.crd.yaml:kubernetes-secret-yaml:388
+bc7d5cbad77bdf6d407cd2c7eacddf928dca35b2:src/crd.rs:generic-api-key:920
+c38be00b7c3a741f4509b1c8ff8025b3a222a8be:deploy/crds/bind9clusters.crd.yaml:generic-api-key:388
+c38be00b7c3a741f4509b1c8ff8025b3a222a8be:deploy/crds/bind9clusters.crd.yaml:kubernetes-secret-yaml:388
+c38be00b7c3a741f4509b1c8ff8025b3a222a8be:src/crd.rs:generic-api-key:920
+bc7d5cbad77bdf6d407cd2c7eacddf928dca35b2:src/crd.rs:generic-api-key:919
+c38be00b7c3a741f4509b1c8ff8025b3a222a8be:src/crd.rs:generic-api-key:919
+
+# A test RNDC key in record_push_tests.rs: base64 of a "secret-..." placeholder.
+70fbb500e62d1fcb23d0b5a4a512d1d6b479c797:crates/bindy-bind9/src/record_push_tests.rs:generic-api-key:188
+dd05f60b938ce6668590f2f695600646863df5b9:crates/bindy-bind9/src/record_push_tests.rs:generic-api-key:188

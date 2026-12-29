@@ -59,7 +59,6 @@ regexes = [
     '''password123''',
     # RNDC examples (hash patterns used in examples/docs)
     '''7fGwCVEUFp5A8X\+\+\+R67''',
-    '''[A-Za-z0-9+/]{16,}={0,2}''',  # Generic base64 in docs/examples
     # CRD example data
     '''data:\n\s+secret:''',
 ]
