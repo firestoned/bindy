@@ -1,0 +1,16 @@
+# Should be REJECTED by bindy-image-provenance-validation: a Bind9Cluster sets
+# the bindcar sidecar image under spec.global (the cluster spec is flattened;
+# there is no spec.common on the wire), and that image is outside
+# ghcr.io/firestoned/. Every instance of the cluster inherits it.
+apiVersion: bindy.firestoned.io/v1beta1
+kind: Bind9Cluster
+metadata:
+  name: vap-image-provenance-reject-cluster-bindcar
+  namespace: bindy-system
+spec:
+  version: "9.18"
+  primary:
+    replicas: 1
+  global:
+    bindcarConfig:
+      image: registry.example.com/bindcar:v0.9.0

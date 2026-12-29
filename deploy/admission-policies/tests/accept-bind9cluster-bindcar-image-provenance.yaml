@@ -1,0 +1,14 @@
+# Should pass admission with bindy-image-provenance-validation deployed: the
+# cluster-level bindcar image comes from ghcr.io/firestoned/ with a pinned tag.
+apiVersion: bindy.firestoned.io/v1beta1
+kind: Bind9Cluster
+metadata:
+  name: vap-image-provenance-accept-cluster-bindcar
+  namespace: bindy-system
+spec:
+  version: "9.18"
+  primary:
+    replicas: 1
+  global:
+    bindcarConfig:
+      image: ghcr.io/firestoned/bindcar:v0.9.0

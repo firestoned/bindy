@@ -1,5 +1,6 @@
-# Should be REJECTED by bindy-zone-name-validation: zoneName must not start
-# with '.' or contain '..'.
+# Should be REJECTED by crd-schema (its zoneName pattern runs before any policy;
+# bindy-zone-name-validation is the backstop): zoneName must not start with '.'
+# or contain '..'.
 apiVersion: bindy.firestoned.io/v1beta1
 kind: DNSZone
 metadata:

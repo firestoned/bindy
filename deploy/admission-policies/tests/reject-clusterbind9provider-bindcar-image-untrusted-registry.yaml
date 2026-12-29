@@ -1,0 +1,14 @@
+# Should be REJECTED by bindy-image-provenance-validation: a ClusterBind9Provider
+# sets the bindcar sidecar image under spec.global, outside ghcr.io/firestoned/.
+apiVersion: bindy.firestoned.io/v1beta1
+kind: ClusterBind9Provider
+metadata:
+  name: vap-image-provenance-reject-provider-bindcar
+spec:
+  namespace: bindy-system
+  version: "9.18"
+  primary:
+    replicas: 1
+  global:
+    bindcarConfig:
+      image: registry.example.com/bindcar:v0.9.0
