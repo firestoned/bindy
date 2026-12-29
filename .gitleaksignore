@@ -17,6 +17,8 @@ c38be00b7c3a741f4509b1c8ff8025b3a222a8be:src/crd.rs:generic-api-key:920
 bc7d5cbad77bdf6d407cd2c7eacddf928dca35b2:src/crd.rs:generic-api-key:919
 c38be00b7c3a741f4509b1c8ff8025b3a222a8be:src/crd.rs:generic-api-key:919
 
-# A test RNDC key in record_push_tests.rs: base64 of a "secret-..." placeholder.
+# A test RNDC key in record_push_tests.rs: base64 of a "secret-..." placeholder. These two
+# fingerprints cover full-history scans; the line itself carries `gitleaks:allow`, because CI
+# scans a depth-1 checkout of the PR merge commit, whose SHA is new on every run.
 70fbb500e62d1fcb23d0b5a4a512d1d6b479c797:crates/bindy-bind9/src/record_push_tests.rs:generic-api-key:188
 dd05f60b938ce6668590f2f695600646863df5b9:crates/bindy-bind9/src/record_push_tests.rs:generic-api-key:188

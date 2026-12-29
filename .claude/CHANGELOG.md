@@ -9,9 +9,11 @@
 ### Why
 - Allowlist regexes are matched against the secret, and almost every secret is 16+ base64 characters, so the entry disabled most rules: a Kubernetes Secret with random base64 `data:` was not reported by any rule. With it removed, `kubernetes-secret-data`, `kubernetes-secret-yaml` and `generic-api-key` all report that Secret.
 - The findings it hid are the RNDC Secret example in the Bind9Cluster docs (`src/crd.rs` and its generated CRD, before the move to `crates/` and `deploy/operator/crds/`; base64 of "transfer-key" and of a "base64-encoded..." placeholder) and a test key in `record_push_tests.rs` (base64 of a "secret-..." placeholder). They are fingerprinted one by one rather than allowlisted by pattern, so a future real value is still caught.
+- Fingerprints only match the commit they name. CI runs `gitleaks detect` on a depth-1 checkout of the PR merge commit, which is a new SHA every run and holds the whole tree, so the test key still failed the Security Vulnerability Scan on PR #614. `crates/bindy-bind9/src/record_push_tests.rs` line 188 now carries an inline `// gitleaks:allow`, which holds in any commit. The historical findings (`src/crd.rs`, `deploy/crds/`) no longer exist in the tree, so their fingerprints suffice.
 
 ### Verification
 - `gitleaks detect --source .` with 8.21.2 (the version `make gitleaks-install` pins, as CI runs it) and `gitleaks git .` with 8.30.1, over every branch: no leaks.
+- A one-commit copy of the tree (what CI scans), `gitleaks detect --source .` 8.30.1: no leaks.
 
 ### Impact
 - [ ] Breaking change
