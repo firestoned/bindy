@@ -1,3 +1,26 @@
+## [2026-12-29 20:30] - CI: one macOS build job; a PR is not blocked when GitHub assigns no macOS runner
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.github/workflows/build.yaml` (`build-extras`): the macOS ARM64 and x86_64 legs are one job on one `macos-latest` runner, building both targets in one `cargo build` (x86_64 cross-compiled, as before). The `rustup target add` step stays: `rust-toolchain.toml` pins 1.95, so the cross target must be added to that toolchain, not to the `stable` one the toolchain action sets up (without it: `can't find crate for core`). Release artifacts keep their names (`bindy-macos-arm64`, `bindy-macos-amd64`); the PR check is now "Build - macOS".
+- `.github/workflows/build.yaml` (`ci-gate`, "PR Checks Passed"): decided by `make ci-gate` instead of an inline expression, and runs `make ci-gate-test` first.
+- `scripts/ci-gate.sh` (new): passes when every gated job succeeded or was skipped; fails on any failure or cancellation, except a cancelled `build-extras` on a pull request, which only emits a warning.
+- `tests/ci_gate_test.sh` (new), `Makefile` (`ci-gate`, `ci-gate-test`).
+- `docs/src/compliance/slsa.md`: the gate's exception.
+
+### Why
+Hosted macOS runners are often unavailable ("The job was not acquired by Runner of type hosted even after multiple attempts"). GitHub then cancels the job, and the gate treated that cancellation like a failure, blocking #599, #614 and the Dependabot PRs with nothing wrong in the code. Two macOS legs doubled the exposure. A self-hosted Mac mini was considered and deferred: bindy is public (fork PRs would run on it), macOS release binaries would no longer come from a GitHub-hosted builder, and an offline runner queues jobs for up to 24 hours instead of failing.
+
+### Verification
+`make ci-gate-test`: 10 cases pass (PR vs push vs release, cancelled vs failed, other jobs cancelled alongside, malformed input). `shellcheck` clean. `actionlint .github/workflows/build.yaml`: no new findings (the 5 SC2035 notes in the release-assets script are on main already).
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-29 18:45] - rust-dependencies group: hold json-patch at 4; rustls 0.23.49 verifier
 
 **Author:** Erick Bourgeois

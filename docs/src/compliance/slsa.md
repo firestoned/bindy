@@ -85,6 +85,11 @@ by GitHub rulesets:
 - Commits must be signed (`required_signatures`), and CI verifies them.
 - Linear history is required.
 - The "PR Checks Passed" and "Verify Signed Commits" checks must pass.
+  "PR Checks Passed" fails when any gated job fails or is cancelled, with one
+  exception on pull requests: a cancelled macOS/Windows build (GitHub assigned
+  no hosted runner) does not block the merge, while a compile failure there
+  does. Builds on `main` and releases still require every platform
+  (`scripts/ci-gate.sh`).
 
 Not enforced: a required number of approving reviews (the rulesets require
 0, and there is no `CODEOWNERS` file), and organization admins can bypass
