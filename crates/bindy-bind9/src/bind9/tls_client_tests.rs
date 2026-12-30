@@ -169,4 +169,143 @@ o+JgjLIQP9MySCcv40UHZJHsi9lr/Xxg4+nI6jUBYWy/R+hotFLp
             "serverName must not substitute for chain verification"
         );
     }
+
+    // --- ADR-0033: post-quantum key exchange over a real handshake ----------
+
+    /// What the in-memory server under test accepts.
+    enum ServerKx {
+        /// bindcar ADR-0003 default: TLS 1.3 with hybrid ML-KEM groups only.
+        PqcOnly,
+        /// A classical-only peer, e.g. a kube API server without ML-KEM.
+        ClassicalOnly,
+    }
+
+    /// A CA and a leaf for "localhost" it signed, generated per test.
+    struct TestPki {
+        ca_pem: String,
+        leaf_der: CertificateDer<'static>,
+        leaf_key: rustls_pki_types::PrivateKeyDer<'static>,
+    }
+
+    fn test_pki() -> TestPki {
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        let ca_key = KeyPair::generate().expect("CA key");
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).expect("CA params");
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_cert = ca_params.self_signed(&ca_key).expect("CA cert");
+        let issuer = Issuer::new(ca_params, ca_key);
+
+        let leaf_key = KeyPair::generate().expect("leaf key");
+        let leaf_params =
+            CertificateParams::new(vec!["localhost".to_string()]).expect("leaf params");
+        let leaf_cert = leaf_params
+            .signed_by(&leaf_key, &issuer)
+            .expect("leaf cert");
+
+        TestPki {
+            ca_pem: ca_cert.pem(),
+            leaf_der: leaf_cert.der().clone(),
+            leaf_key: rustls_pki_types::PrivateKeyDer::Pkcs8(leaf_key.serialize_der().into()),
+        }
+    }
+
+    fn server_config(pki: &TestPki, kx: &ServerKx) -> rustls::ServerConfig {
+        use rustls::crypto::aws_lc_rs::{self, kx_group};
+        let groups = match kx {
+            ServerKx::PqcOnly => vec![kx_group::X25519MLKEM768, kx_group::SECP256R1MLKEM768],
+            ServerKx::ClassicalOnly => vec![kx_group::X25519],
+        };
+        let provider = rustls::crypto::CryptoProvider {
+            kx_groups: groups,
+            ..aws_lc_rs::default_provider()
+        };
+        rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3")
+            .with_no_client_auth()
+            .with_single_cert(vec![pki.leaf_der.clone()], pki.leaf_key.clone_key())
+            .expect("server cert")
+    }
+
+    /// Drive a client/server handshake in memory; return the negotiated group.
+    fn try_handshake(
+        client: rustls::ClientConfig,
+        server: rustls::ServerConfig,
+    ) -> Result<rustls::NamedGroup, rustls::Error> {
+        const MAX_FLIGHTS: usize = 16;
+        let name = ServerName::try_from("localhost").expect("server name");
+        let mut c = rustls::ClientConnection::new(Arc::new(client), name)?;
+        let mut s = rustls::ServerConnection::new(Arc::new(server))?;
+        let mut buf = Vec::new();
+        for _ in 0..MAX_FLIGHTS {
+            if !c.is_handshaking() && !s.is_handshaking() {
+                break;
+            }
+            buf.clear();
+            c.write_tls(&mut buf).expect("client write");
+            s.read_tls(&mut buf.as_slice()).expect("server read");
+            s.process_new_packets()?;
+            buf.clear();
+            s.write_tls(&mut buf).expect("server write");
+            c.read_tls(&mut buf.as_slice()).expect("client read");
+            c.process_new_packets()?;
+        }
+        c.negotiated_key_exchange_group()
+            .map(|g| g.name())
+            .ok_or_else(|| rustls::Error::General("handshake did not complete".into()))
+    }
+
+    fn bindy_client(pki: &TestPki) -> rustls::ClientConfig {
+        crate::bind9::tls_client::build_tls_config(pki.ca_pem.as_bytes(), None)
+            .expect("bindy client config")
+    }
+
+    /// bindy reaches a PQC-only bindcar and the session is hybrid ML-KEM.
+    #[test]
+    fn test_handshake_with_pqc_only_server_negotiates_x25519mlkem768() {
+        let pki = test_pki();
+        let group = try_handshake(bindy_client(&pki), server_config(&pki, &ServerKx::PqcOnly));
+        assert_eq!(
+            group.expect("handshake"),
+            rustls::NamedGroup::X25519MLKEM768
+        );
+    }
+
+    /// Hybrid is negotiated, not forced: a classical-only peer still connects.
+    #[test]
+    fn test_handshake_with_classical_only_server_falls_back_to_x25519() {
+        let pki = test_pki();
+        let group = try_handshake(
+            bindy_client(&pki),
+            server_config(&pki, &ServerKx::ClassicalOnly),
+        );
+        assert_eq!(group.expect("handshake"), rustls::NamedGroup::X25519);
+    }
+
+    /// The control: a ring client has no ML-KEM and is refused by a PQC-only
+    /// server, which is why bindy moved providers (ADR-0033).
+    #[test]
+    fn test_classical_only_client_is_refused_by_pqc_only_server() {
+        use rustls::crypto::aws_lc_rs::{self, kx_group};
+        use rustls_pki_types::pem::PemObject;
+        let pki = test_pki();
+        let classical = rustls::crypto::CryptoProvider {
+            kx_groups: vec![kx_group::X25519],
+            ..aws_lc_rs::default_provider()
+        };
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(CertificateDer::from_pem_slice(pki.ca_pem.as_bytes()).expect("CA der"))
+            .expect("root");
+        let client = rustls::ClientConfig::builder_with_provider(Arc::new(classical))
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let r = try_handshake(client, server_config(&pki, &ServerKx::PqcOnly));
+        assert!(
+            r.is_err(),
+            "classical-only client must be refused, got {r:?}"
+        );
+    }
 }

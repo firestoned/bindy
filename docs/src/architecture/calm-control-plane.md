@@ -54,7 +54,7 @@ classDef highlight fill:#fdf7ec,stroke:#f0c060,stroke-width:1px,color:#000000;
     secret-audit-log["Secret audit event stream"]:::node
     admission-policies["ValidatingAdmissionPolicies"]:::node
 
-    bindy-operator -->|watches and patches custom resources: one shared watch per kind and namespace target, subscribed to by every controller #40;ADR-0009#41;; client-side rate limited at 20 QPS / 30 burst default, paginated LISTs, retries with exponential backoff #40;ADR-0005#41;; non-watch requests bounded by a 30 s client-side deadline, watches exempt #40;ADR-0014#41;| k8s-api
+    bindy-operator -->|watches and patches custom resources: one shared watch per kind and namespace target, subscribed to by every controller #40;ADR-0009#41;; client-side rate limited at 20 QPS / 30 burst default, paginated LISTs, retries with exponential backoff #40;ADR-0005#41;; non-watch requests bounded by a 30 s client-side deadline, watches exempt #40;ADR-0014#41;; TLS 1.3 offering hybrid X25519MLKEM768 key exchange first, classical X25519 as fallback for API servers without ML-KEM #40;ADR-0033#41;| k8s-api
     k8s-api -->|enforces CEL policies on CR and pod admission| admission-policies
     bindy-operator -->|reconciles| crd-cluster
     bindy-operator -->|reconciles| crd-dnszone
@@ -64,7 +64,7 @@ classDef highlight fill:#fdf7ec,stroke:#f0c060,stroke-width:1px,color:#000000;
     crd-instance -->|creates / owns Deployment; a pod-template change is applied only while no instance sharing a zone or a cluster with it is mid-rollout, one at a time in queue order #40;ADR-0018#41;| bind9-pod
     crd-dnszone -->|selects member records via label selector| crd-records
     bindy-operator -->|watches BIND9 pods #40;label-selected#41; and patches the bindy.firestoned.io/zones-loaded condition on pods/status once every live zone and its records are loaded on the pod, and back to False when the pod starts terminating; the Ready condition of the pod follows on the next kubelet status sync #40;ADR-0017, amended and corrected 2026-10-07#41;| bind9-pod
-    bindy-operator -->|add / delete / notify zones #40;SA token, TokenReview#41;, on every container-ready pod, including pods the zones-loaded gate holds out of Service #40;ADR-0017#41;; keeps each zone's transfer peers in step with the pods: rewrites a primary's allow-transfer / also-notify, replaces a secondary zone whose primaries moved, records the peers in DNSZone status.transferPeers #40;ADR-0019#41;| bindcar
+    bindy-operator -->|add / delete / notify zones #40;SA token, TokenReview#41;, on every container-ready pod, including pods the zones-loaded gate holds out of Service #40;ADR-0017#41;; keeps each zone's transfer peers in step with the pods: rewrites a primary's allow-transfer / also-notify, replaces a secondary zone whose primaries moved, records the peers in DNSZone status.transferPeers #40;ADR-0019#41;; with bindcarConfig.tls, TLS 1.3 with hybrid X25519MLKEM768 key exchange, which bindcar's PQC-only listener requires #40;ADR-0004, ADR-0033, bindcar ADR-0003#41;| bindcar
     bindy-operator -->|DNS UPDATE #40;RFC 2136, TSIG#41;| named
     bindy-operator -->|queries DNSKEY #40;read-only, DNS over UDP :5353#41; to derive DS records for DNSZone status, ADR-0006| named
     bindcar -->|rndc / nsupdate #40;local#41;| named

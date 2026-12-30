@@ -173,7 +173,7 @@ mod tests {
         async fn push<T: ReconcilableRecord>(record: &T, server: &str) -> anyhow::Result<()> {
             // `Bind9Manager::new()` builds a reqwest client, which needs a
             // rustls provider; `install_default` errs once one is set.
-            let _ = bindy_controller_sdk::crypto::ring_provider().install_default();
+            let _ = bindy_controller_sdk::crypto::provider().install_default();
             record
                 .add_to_bind9(&Bind9Manager::new(), ZONE, server, &key())
                 .await

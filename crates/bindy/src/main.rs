@@ -27,12 +27,12 @@ use std::sync::Arc;
 use tracing::{debug, error, info, warn};
 
 fn main() -> Result<()> {
-    // Install ring as the default TLS crypto provider. Both ring (via hickory-client/dnssec-ring)
-    // and aws-lc-rs (via reqwest) are compiled in as transitive dependencies, so rustls 0.23+
-    // requires an explicit provider to be installed before any TLS operation.
-    bindy_controller_sdk::crypto::ring_provider()
+    // Install aws-lc-rs as the process-default TLS crypto provider (ADR-0033) before any TLS
+    // use: kube's client and reqwest's default clients take it from here. Its first key share
+    // is the hybrid X25519MLKEM768 group, with classical X25519 as the fallback.
+    bindy_controller_sdk::crypto::provider()
         .install_default()
-        .expect("Failed to install ring CryptoProvider");
+        .expect("Failed to install the aws-lc-rs CryptoProvider");
 
     let cli = Cli::parse();
     let thread_name = cli.command.thread_name();

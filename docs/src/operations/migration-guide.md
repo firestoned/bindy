@@ -2,6 +2,35 @@
 
 This document collects the breaking-change migrations for Bindy, newest first.
 
+## Hybrid post-quantum TLS to bindcar and the Kubernetes API (ADR-0033)
+
+bindy's TLS crypto provider moves from ring to aws-lc-rs. Every TLS
+connection the operator makes now offers the hybrid post-quantum key exchange
+group `X25519MLKEM768` first, with classical `X25519`, `secp384r1` and
+`secp256r1` as fallback. No CRD, RBAC or admission change.
+
+- **Required for PQC-only bindcar.** bindcar ADR-0003 makes bindcar's TLS
+  listener accept only TLS 1.3 with a hybrid ML-KEM group. With
+  `bindcarConfig.tls` set, a bindy release older than this one cannot connect
+  to such a bindcar: the handshake fails with `NoKxGroupsInCommon` and zone
+  operations stop.
+- **Default installs are safe.** bindy pins its default bindcar image
+  (`DEFAULT_BINDCAR_IMAGE`), and only a bindy that includes this change moves
+  that default to a PQC-only bindcar.
+- **If you override `bindcarConfig.image`**, do not point an older bindy at a
+  PQC-only bindcar: upgrade bindy first, then the image. bindcar's opt-out,
+  `BIND_TLS_KEY_EXCHANGE=pqc-preferred`, cannot be set through bindy, because
+  the `BIND_TLS_*` prefix is reserved (reconciler guard and admission policy
+  19) so that tenants cannot weaken the sidecar's TLS.
+- **Plaintext bindcar is unaffected.** Without `bindcarConfig.tls` there is no
+  handshake to change.
+- **Kubernetes API.** API servers with ML-KEM support negotiate the hybrid
+  group automatically; others negotiate `X25519` exactly as before. Nothing
+  to configure.
+- **Building from source.** aws-lc-sys compiles AWS-LC (C/assembly) with the
+  C compiler the ring build already needed. cmake is not required on the
+  supported targets (Linux x86_64 and aarch64 glibc, macOS, Windows MSVC).
+
 ## Scout routes publish every VIP of their Gateway (ADR-0028)
 
 A `--gateway-service` target written as `namespace/<label-selector>` now

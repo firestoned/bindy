@@ -32,11 +32,19 @@
   "components": [
     {
       "type": "library",
-      "bom-ref": "pkg:cargo/ring",
-      "name": "ring",
+      "bom-ref": "pkg:cargo/aws-lc-rs",
+      "name": "aws-lc-rs",
       "version": "0.0.0",
-      "purl": "pkg:cargo/ring@0.0.0",
-      "description": "Process-default rustls CryptoProvider, installed in main.rs. Deliberately pinned instead of aws-lc-rs; see Cargo.toml."
+      "purl": "pkg:cargo/aws-lc-rs@0.0.0",
+      "description": "Process-default rustls CryptoProvider, installed in main.rs, and the only crypto backend in the graph (ADR-0033, superseding the ring-only choice). Offers the hybrid X25519MLKEM768 key exchange first."
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/aws-lc-sys",
+      "name": "aws-lc-sys",
+      "version": "0.0.0",
+      "purl": "pkg:cargo/aws-lc-sys@0.0.0",
+      "description": "AWS-LC (C/assembly) compiled into the operator binary; executes the primitives aws-lc-rs exposes (ADR-0033)."
     },
     {
       "type": "library",
@@ -60,7 +68,7 @@
       "name": "hickory-proto",
       "version": "0.0.0",
       "purl": "pkg:cargo/hickory-proto@0.0.0",
-      "description": "DNS protocol implementation (dnssec-ring feature): TSIG signing of RFC 2136 updates."
+      "description": "DNS protocol implementation (dnssec-aws-lc-rs feature): TSIG signing of RFC 2136 updates."
     },
     {
       "type": "application",
@@ -282,7 +290,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto:algorithm:x25519",
       "name": "X25519",
-      "description": "TLS key agreement offered by the ring provider for the operator's HTTPS clients.",
+      "description": "Classical TLS key agreement, offered after the hybrid group by the aws-lc-rs provider; negotiated only with peers that lack ML-KEM (kube API servers today).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -297,14 +305,14 @@
       },
       "properties": [
         { "name": "firestoned:bindy:surface", "value": "control-plane-transport" },
-        { "name": "firestoned:bindy:pqc-exposure", "value": "HNDL-exposed key exchange; hybrid X25519MLKEM768 is roadmap 28 Phase 2" }
+        { "name": "firestoned:bindy:pqc-exposure", "value": "HNDL-exposed when negotiated: classical fallback only, the hybrid X25519MLKEM768 group is offered first (ADR-0033)" }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto:algorithm:ecdh-p256",
       "name": "ECDH-P256",
-      "description": "TLS key agreement offered by the ring provider for the operator's HTTPS clients.",
+      "description": "Classical TLS key agreement, offered after the hybrid group by the aws-lc-rs provider; negotiated only with peers that lack ML-KEM (kube API servers today).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -319,14 +327,14 @@
       },
       "properties": [
         { "name": "firestoned:bindy:surface", "value": "control-plane-transport" },
-        { "name": "firestoned:bindy:pqc-exposure", "value": "HNDL-exposed key exchange; hybrid X25519MLKEM768 is roadmap 28 Phase 2" }
+        { "name": "firestoned:bindy:pqc-exposure", "value": "HNDL-exposed when negotiated: classical fallback only, the hybrid X25519MLKEM768 group is offered first (ADR-0033)" }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto:algorithm:aes-128-gcm",
       "name": "AES-128-GCM",
-      "description": "TLS bulk cipher (ring provider suites).",
+      "description": "TLS bulk cipher (aws-lc-rs provider suites).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -349,7 +357,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto:algorithm:aes-256-gcm",
       "name": "AES-256-GCM",
-      "description": "TLS bulk cipher (ring provider suites).",
+      "description": "TLS bulk cipher (aws-lc-rs provider suites).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -372,7 +380,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "crypto:algorithm:chacha20-poly1305",
       "name": "ChaCha20-Poly1305",
-      "description": "TLS bulk cipher (ring provider suites).",
+      "description": "TLS bulk cipher (aws-lc-rs provider suites).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -392,15 +400,59 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto:algorithm:ml-kem-768",
+      "name": "ML-KEM-768",
+      "description": "Post-quantum key encapsulation (FIPS 203), the ML-KEM half of the X25519MLKEM768 hybrid TLS group (ADR-0033).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "parameterSetIdentifier": "768",
+          "executionEnvironment": "software-plain-ram",
+          "cryptoFunctions": ["keygen", "encapsulate", "decapsulate"],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 3
+        },
+        "oid": "2.16.840.1.101.3.4.4.2"
+      },
+      "properties": [
+        { "name": "firestoned:bindy:surface", "value": "control-plane-transport" },
+        { "name": "firestoned:bindy:pqc-exposure", "value": "PQ-safe key encapsulation" }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto:algorithm:x25519mlkem768",
+      "name": "X25519MLKEM768",
+      "description": "Hybrid TLS 1.3 key exchange group combining X25519 and ML-KEM-768 (draft-ietf-tls-ecdhe-mlkem). The first key share the operator offers on every TLS connection; required by bindcar's PQC-only listener (bindcar ADR-0003, bindy ADR-0033).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "combiner",
+          "executionEnvironment": "software-plain-ram",
+          "cryptoFunctions": ["keygen", "keyderive"],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 3
+        }
+      },
+      "properties": [
+        { "name": "firestoned:bindy:surface", "value": "control-plane-transport" },
+        { "name": "firestoned:bindy:pqc-exposure", "value": "PQ-safe while either component holds; mitigates harvest-now-decrypt-later" }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto:protocol:tls",
       "name": "TLS",
-      "description": "Operator HTTPS clients: bindcar API (BindcarTlsConfig, ADR for roadmap 25) and the Kubernetes API. TLS 1.3 preferred, 1.2 accepted (rustls defaults).",
+      "description": "Operator HTTPS clients: bindcar API (BindcarTlsConfig, ADR-0004) and the Kubernetes API. TLS 1.3 only (rustls built without tls12). Hybrid X25519MLKEM768 offered first, classical groups as fallback (ADR-0033).",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
           "type": "tls",
           "version": "1.3",
           "cryptoRefArray": [
+            "crypto:algorithm:x25519mlkem768",
+            "crypto:algorithm:ml-kem-768",
             "crypto:algorithm:x25519",
             "crypto:algorithm:ecdh-p256",
             "crypto:algorithm:aes-128-gcm",
@@ -411,7 +463,7 @@
       },
       "properties": [
         { "name": "firestoned:bindy:surface", "value": "control-plane-transport" },
-        { "name": "firestoned:bindy:pqc-exposure", "value": "HNDL-exposed until the key exchange is hybrid (roadmap 28 Phase 2)" }
+        { "name": "firestoned:bindy:pqc-exposure", "value": "Hybrid PQ key exchange with bindcar (always) and with hybrid-capable kube API servers; HNDL-exposed only on classical fallback (ADR-0033)" }
       ]
     },
     {
@@ -437,14 +489,15 @@
     {
       "ref": "pkg:cargo/bindy",
       "dependsOn": [
-        "pkg:cargo/ring",
+        "pkg:cargo/aws-lc-rs",
         "pkg:cargo/rustls",
         "pkg:cargo/rustls-webpki",
         "pkg:cargo/hickory-proto"
       ]
     },
     {
-      "ref": "pkg:cargo/ring",
+      "ref": "pkg:cargo/aws-lc-rs",
+      "dependsOn": ["pkg:cargo/aws-lc-sys"],
       "provides": [
         "crypto:algorithm:hmac-sha1",
         "crypto:algorithm:hmac-sha224",
@@ -452,6 +505,8 @@
         "crypto:algorithm:hmac-sha384",
         "crypto:algorithm:hmac-sha512",
         "crypto:algorithm:sha-256",
+        "crypto:algorithm:x25519mlkem768",
+        "crypto:algorithm:ml-kem-768",
         "crypto:algorithm:x25519",
         "crypto:algorithm:ecdh-p256",
         "crypto:algorithm:aes-128-gcm",
@@ -461,16 +516,16 @@
     },
     {
       "ref": "pkg:cargo/rustls",
-      "dependsOn": ["pkg:cargo/ring", "pkg:cargo/rustls-webpki"],
+      "dependsOn": ["pkg:cargo/aws-lc-rs", "pkg:cargo/rustls-webpki"],
       "provides": ["crypto:protocol:tls"]
     },
     {
       "ref": "pkg:cargo/rustls-webpki",
-      "dependsOn": ["pkg:cargo/ring"]
+      "dependsOn": ["pkg:cargo/aws-lc-rs"]
     },
     {
       "ref": "pkg:cargo/hickory-proto",
-      "dependsOn": ["pkg:cargo/ring"]
+      "dependsOn": ["pkg:cargo/aws-lc-rs"]
     },
     {
       "ref": "operand:bind9",

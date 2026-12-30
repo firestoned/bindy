@@ -6,6 +6,10 @@
 - **Related:** Roadmap 28 Phase 0 (`.github/community/28-pqc-readiness.md`);
   extends [ADR-0010](0010-release-sbom-and-slsa-build-l3.md), whose SBOM
   pipeline this rides
+- **Amended:** 2026-12-29 by [ADR-0033](0033-aws-lc-rs-crypto-provider-for-hybrid-pq-key-exchange.md):
+  the control-plane TLS provider in the inventory is aws-lc-rs (with
+  aws-lc-sys), not ring, and the key exchange adds hybrid `X25519MLKEM768`
+  and ML-KEM-768
 
 ## Context
 
