@@ -54,7 +54,7 @@ Basel III cyber-risk). The external deadlines are no longer abstract:
 |---|---------|-------|------------------|------------------|----------------|
 | 1 | DNSSEC zone signing | `dnssec-policy` block rendered by `crates/bindy/src/bind9_resources.rs` (`DEFAULT_DNSSEC_ALGORITHM = "ECDSAP256SHA256"`); `DnssecConfig.algorithm` free-token field in `crates/bindy-api/src/crd.rs` | ECDSAP256SHA256 (13) default; ECDSAP384SHA384 (14), RSASHA256 (8) documented; ED25519 (15) / ED448 (16) pass through untested | Signature forgery after CRQC; no HNDL (signatures are not confidentiality) | **Unblocked 2026-12-07** on the BIND9 development branch: ML-DSA-44 (alg 18) from BIND 9.21.28, built against OpenSSL 3.5+. Phase 3 builds the opt-in path; stable-release support and parent-zone acceptance are still watch items |
 | 2 | TSIG / RNDC keys | `RndcAlgorithm` enum in `crates/bindy-api/src/crd.rs` (HMAC-SHA1 through HMAC-SHA512, default HMAC-SHA256) | HMAC (symmetric) | Grover halves effective strength; HMAC-SHA256 with a 256-bit secret remains safe | Phase 1: deprecate SHA-1/SHA-224 variants, document minimum secret entropy |
-| 3 | Control-plane TLS (operator → bindcar, operator → kube API, Scout remote mode) | rustls 0.23 with the **ring** provider, installed process-wide in `crates/bindy/src/main.rs`; same pin in bindcar's `Cargo.toml`; `BindcarTlsConfig` CRD surface (roadmap 25) | X25519 / P-256 ECDHE key exchange, classical certificates | **HNDL applies**: TSIG secrets and zone data transit these channels | Phase 2: hybrid `X25519MLKEM768` key exchange. Requires a crypto-provider decision (ring has no ML-KEM) on both bindy and bindcar ends |
+| 3 | Control-plane TLS (operator → bindcar, operator → kube API, Scout remote mode) | rustls 0.23 with the **aws-lc-rs** provider since 2026-12-29 (ADR-0033; was ring), installed process-wide in `crates/bindy/src/main.rs`; bindcar on aws-lc-rs too (bindcar #176); `BindcarTlsConfig` CRD surface (roadmap 25) | Hybrid `X25519MLKEM768` offered first, X25519 / P-256 / P-384 ECDHE fallback, classical certificates | **HNDL mitigated** to bindcar (PQC-only listener, bindcar ADR-0003); applies to API servers without ML-KEM | Phase 2: bindy side done (ADR-0033); remaining: negotiated-group metric and e2e assertion (M-82) |
 | 4 | Zone transfer (AXFR/IXFR) authentication | BIND9, keys from surface 2 | TSIG HMAC | Same as surface 2 | Covered by Phase 1; transfer *confidentiality* rides on mesh/TLS (surface 3/6) |
 | 5 | Supply chain: image/SBOM attestation, provenance, commit signing | ADR-0010 pipeline (cosign/sigstore, SLSA Build L3), GPG-signed commits (threat-model M-33/M-34) | ECDSA (sigstore), RSA/EdDSA (GPG) | Forgery after CRQC; long-lived attestations outlive the algorithms that signed them | Phase 4: blocked on sigstore/GitHub PQC support; plan re-attestation |
 | 6 | In-mesh mTLS | Linkerd (environment, not bindy code) | Linkerd supports hybrid post-quantum key exchange in current releases | HNDL applies to meshed hops | Ops note in docs; verify the mesh profile enables it. Not a bindy code change |
@@ -144,18 +144,30 @@ and the test harnesses all use it. The ADR's provider swap is now a
 one-function change, and the helper's tests pin the cipher suites to ring's
 table so the swap cannot happen silently.
 
-- [ ] ADR: crypto-provider strategy for hybrid KEX. Options include
+- [x] ADR: crypto-provider strategy for hybrid KEX. Options include
       aws-lc-rs as default provider, the `rustls-post-quantum` provider
       crate layered over ring, or staying on ring until it grows ML-KEM.
       Record the supply-chain trade-off explicitly; this reverses a
-      documented decision, so the Cargo.toml comment and the ADR must agree
+      documented decision, so the Cargo.toml comment and the ADR must agree.
+      **Done 2026-12-29: [ADR-0033](../../docs/adr/0033-aws-lc-rs-crypto-provider-for-hybrid-pq-key-exchange.md)**
+      chose aws-lc-rs as the only provider (kube, hickory, rustls-webpki
+      switched with it; ring is no longer compiled). The Cargo.toml comment
+      now says the same. Forced by bindcar ADR-0003 (#177): bindcar's TLS
+      listener accepts only hybrid ML-KEM key exchange
 - [ ] Coordinate the same decision in bindcar (its rustls/tokio-rustls pins
       mirror bindy's); the server end must offer the group for the client
-      end to matter
-- [ ] Enable and prefer `X25519MLKEM768` for the bindy → bindcar client and
+      end to matter. **In flight:** bindcar moved to aws-lc-rs (#176) and
+      makes its listener PQC-only by default (#177, bindcar ADR-0003); tick
+      when #177 is released and bindy's `DEFAULT_BINDCAR_IMAGE` moves to it
+- [x] Enable and prefer `X25519MLKEM768` for the bindy → bindcar client and
       verify the kube-client path tolerates it (kube API servers that do not
       support it must cleanly fall back to classical: hybrid is negotiated,
-      not forced)
+      not forced). **Done 2026-12-29 (ADR-0033):** rustls `prefer-post-quantum`
+      makes it the first key share on every connection; in-memory handshake
+      tests in `tls_client_tests.rs` prove a PQC-only server negotiates
+      `X25519MLKEM768` and a classical-only server falls back to `X25519`.
+      Live verification against a real API server folds into the
+      observability item below
 - [ ] Observability: log or export the negotiated group so "are we actually
       PQ on the wire" is answerable from metrics, then verify in the TLS
       e2e suite (`make tls-transport-test` / `e2e-tls`)

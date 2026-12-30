@@ -3,27 +3,29 @@
 
 //! The rustls crypto provider bindy uses.
 //!
-//! bindy runs on rustls with the *ring* provider and keeps aws-lc-rs out of
-//! the graph (see the `reqwest` comment in the workspace `Cargo.toml`).
-//! rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider` because
-//! ring has no post-quantum key exchange. Choosing a replacement (aws-lc-rs,
-//! a post-quantum provider layered over ring, or waiting for ring) is the
-//! open ADR in roadmap 28 Phase 2. Until it is decided, every caller goes
-//! through [`ring_provider`], so the deprecation is acknowledged in exactly
-//! one place and the provider swap is a one-function change.
+//! bindy runs on rustls with the *aws-lc-rs* provider, the only crypto
+//! backend in the graph (ADR-0033, which supersedes the ring-only choice).
+//! Its default key exchange groups lead with the hybrid post-quantum
+//! `X25519MLKEM768`, which bindcar's TLS listener requires (bindcar ADR-0003),
+//! and keep classical `X25519` so peers without ML-KEM (kube API servers
+//! today) still negotiate: hybrid is offered first, never forced.
+//!
+//! Every caller goes through [`provider`]: the process-default install in
+//! `main.rs`, the bindcar client's `ClientConfig` and certificate verifier,
+//! and the test harnesses. A provider change is therefore a one-function
+//! change, and the tests pin the cipher suites and the first key exchange
+//! group so it cannot happen silently.
 
 use rustls::crypto::CryptoProvider;
 
-/// The rustls `CryptoProvider` backed by *ring*.
+/// The rustls `CryptoProvider` backed by *aws-lc-rs*.
 ///
-/// Install it process-wide with `ring_provider().install_default()`, or pass
-/// it to `ClientConfig::builder_with_provider`.
+/// Its first key exchange group is `X25519MLKEM768`. Install it process-wide
+/// with `provider().install_default()`, or pass it to
+/// `ClientConfig::builder_with_provider`.
 #[must_use]
-// Stopgap until the roadmap 28 Phase 2 crypto-provider ADR: ring has no
-// ML-KEM, which is the reason rustls deprecated this constructor.
-#[allow(deprecated)]
-pub fn ring_provider() -> CryptoProvider {
-    rustls::crypto::ring::default_provider()
+pub fn provider() -> CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
 #[cfg(test)]

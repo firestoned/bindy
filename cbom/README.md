@@ -17,11 +17,10 @@ In the same PR as the change itself:
 
 - a new algorithm becomes configurable (CRD surface: `DnssecConfig.algorithm`
   guidance, `RndcAlgorithm` variants) or a default changes;
-- the TLS stack changes: crypto provider (ring today; see the Cargo.toml
-  comment and roadmap 28 Phase 2), new key-exchange groups, protocol
-  versions;
+- the TLS stack changes: crypto provider (aws-lc-rs since ADR-0033; see
+  the Cargo.toml comment), new key-exchange groups, protocol versions;
 - a crypto dependency is added, removed or renamed in `Cargo.toml`
-  (ring, rustls, rustls-webpki, hickory-proto today);
+  (aws-lc-rs, aws-lc-sys, rustls, rustls-webpki, hickory-proto today);
 - an algorithm's status changes (deprecation, removal, a PQC algorithm
   landing).
 

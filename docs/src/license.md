@@ -76,7 +76,7 @@ licenses are refused). Representative core dependencies:
 | **tracing** | MIT | Structured logging |
 | **anyhow** / **thiserror** | MIT OR Apache-2.0 | Error handling |
 | **hickory-proto** | MIT OR Apache-2.0 | DNS protocol / TSIG |
-| **rustls** / **ring** | Apache-2.0 / ISC-style | TLS and cryptography |
+| **rustls** / **aws-lc-rs** (AWS-LC via aws-lc-sys) | Apache-2.0 OR ISC OR MIT / ISC AND (Apache-2.0 OR ISC) | TLS and cryptography (ADR-0033) |
 
 The authoritative per-release inventory is the SBOM shipped with every
 release (see [Signed Releases](security/signed-releases.md)); the full

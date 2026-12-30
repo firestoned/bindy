@@ -1,3 +1,35 @@
+## [2026-12-29 22:00] - aws-lc-rs crypto provider: hybrid post-quantum TLS to bindcar and the kube API (ADR-0033)
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `crates/bindy-controller-sdk/src/crypto.rs`: `ring_provider()` (and its `#[allow(deprecated)]`) replaced by `provider()`, returning `rustls::crypto::aws_lc_rs::default_provider()`; first key exchange group `X25519MLKEM768`.
+- `crates/bindy/src/main.rs`, test harnesses (`crates/bindy/tests/*`, `crates/bindy-scout/tests/scout_integration.rs`): install `provider()`.
+- `crates/bindy-bind9/src/bind9/tls_client.rs`: new `build_tls_config` (the bindcar client's rustls `ClientConfig`, shared by `build_tls_client`); verifier and config use `provider()`.
+- `Cargo.toml`: rustls `aws-lc-rs` + `prefer-post-quantum` (was `ring`); kube `default-features = false` + `aws-lc-rs` (kube 5 defaults enable ring); hickory `dnssec-aws-lc-rs` (was `dnssec-ring`); rustls-webpki `aws-lc-rs`; new dev-dependency `rcgen` 0.14 (aws-lc-rs backend; test certificates for handshake tests; maintained by the rustls organisation). The ring-only `reqwest` comment rewritten.
+- `.cargo/deny.toml`: ring's licence clarification and the `OpenSSL` allowance removed (no crate uses them now).
+- `cbom/bindy-cbom.template.cdx.json`, `cbom/README.md`: aws-lc-rs and aws-lc-sys replace ring; new assets ML-KEM-768 and X25519MLKEM768; TLS entry corrected to TLS 1.3 only (rustls has never been built with `tls12` here).
+- `calm/bindy-control-plane.architecture.json` (+ regenerated `docs/src/architecture/calm-control-plane.md`): operator-to-kube-API and operator-to-bindcar relationships record the hybrid key exchange.
+- `docs/adr/0033-aws-lc-rs-crypto-provider-for-hybrid-pq-key-exchange.md` (new). `docs/adr/0004-bindcar-tls-transport.md`: header migrated to metadata bullets, amended by ADR-0033. `docs/adr/0011-cryptographic-bill-of-materials.md`: amended by ADR-0033.
+- `docs/src/operations/migration-guide.md`: upgrade coupling with bindcar ADR-0003 (PQC-only TLS). `docs/src/security/pqc-readiness.md`, `docs/src/license.md`, `docs/src/compliance/fips.md`: provider updated.
+- `docs/src/security/threat-model.md` v1.35: full pass for ADR-0033 (M-40 implemented, new M-82, accepted risk 8 narrowed, I1 and Scenario 3 updated).
+- `.github/community/28-pqc-readiness.md`, `ROADMAPS.md`: roadmap 28 Phase 2 ADR and client-preference items done.
+
+### Why
+bindcar ADR-0003 (bindcar #177) makes bindcar's TLS listener accept only TLS 1.3 with a hybrid ML-KEM group. ring has no ML-KEM, so a TLS-enabled bindy could not reach such a bindcar, and bindcar's `pqc-preferred` opt-out (unreachable through bindy anyway, `BIND_TLS_*` is reserved) would leave the link harvest-now-decrypt-later exposed. rustls 0.23.48 had also deprecated the ring provider constructor. Trade-off recorded in ADR-0033: AWS-LC (C/assembly) is compiled into the binary instead of ring; cmake is not needed on bindy's targets.
+
+### Verification
+- TDD: new tests failed first (missing `provider`, `build_tls_config`, aws-lc-rs), then pass: `crypto_tests.rs` (first kx group `X25519MLKEM768`, X25519 fallback kept, aws-lc-rs cipher table) and `tls_client_tests.rs` in-memory handshakes (PQC-only server negotiates `X25519MLKEM768`; classical-only server falls back to `X25519`; a classical-only client is refused by a PQC-only server).
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features`: 2329 passed, 0 failed.
+- ring not compiled: `cargo tree -i ring --all-features -e all --target all` empty; JSON `cargo check` builds no `ring` artifact; `bindy` binary has 0 `ring_core_0_17` and 1222 `aws_lc_0_*` symbols. (`Cargo.lock` and the cargo-cyclonedx SBOM still list ring through weak `ring?/` features; documented in ADR-0033.)
+- `make cargo-deny`: advisories, bans, licences, sources ok. cargo-machete clean. `make cbom-generate` + `make cbom-check` pass (18 assets). `make calm-validate` passes.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-29 20:30] - CI: one macOS build job; a PR is not blocked when GitHub assigns no macOS runner
 
 **Author:** Erick Bourgeois

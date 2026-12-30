@@ -94,11 +94,11 @@ impl CaPinnedVerifier {
     /// # Errors
     /// Returns an error if rustls rejects the trust anchors.
     pub fn new(roots: Arc<RootCertStore>, server_name: Option<String>) -> Result<Self> {
-        // Same provider as the ClientConfig in `build_tls_client`: rustls 0.23.49
-        // deprecates `builder()`, which took the process default.
+        // Same provider as the ClientConfig in `build_tls_config`: explicit
+        // rather than the process default (rustls deprecates `builder()`).
         let inner = WebPkiServerVerifier::builder_with_provider(
             Arc::clone(&roots),
-            Arc::new(bindy_controller_sdk::crypto::ring_provider()),
+            Arc::new(bindy_controller_sdk::crypto::provider()),
         )
         .build()
         .context("failed to build the webpki server verifier")?;
@@ -156,7 +156,7 @@ impl ServerCertVerifier for CaPinnedVerifier {
         let anchors: Vec<_> = self.roots.roots.clone();
         parsed
             .verify_for_usage(
-                bindy_controller_sdk::crypto::ring_provider()
+                bindy_controller_sdk::crypto::provider()
                     .signature_verification_algorithms
                     .all,
                 &anchors,
@@ -199,6 +199,37 @@ impl ServerCertVerifier for CaPinnedVerifier {
     }
 }
 
+/// Build the rustls client configuration for the bindcar sidecar transport.
+///
+/// Trusts only `ca_pem` (see [`CaPinnedVerifier`]) and uses
+/// [`bindy_controller_sdk::crypto::provider`], whose first key share is the
+/// hybrid `X25519MLKEM768` group: a PQC-only bindcar (bindcar ADR-0003)
+/// accepts it, and a classical-only peer still negotiates `X25519` (ADR-0033).
+///
+/// # Arguments
+/// * `ca_pem` - PEM CA bundle the sidecar certificate must chain to
+/// * `server_name` - optional name to demand, enabling full hostname verification
+///
+/// # Errors
+/// Returns an error if the CA bundle is unusable or rustls rejects the
+/// protocol versions.
+pub fn build_tls_config(
+    ca_pem: &[u8],
+    server_name: Option<String>,
+) -> Result<rustls::ClientConfig> {
+    let roots = Arc::new(build_root_store(ca_pem)?);
+    let verifier = Arc::new(CaPinnedVerifier::new(roots, server_name)?);
+
+    Ok(rustls::ClientConfig::builder_with_provider(Arc::new(
+        bindy_controller_sdk::crypto::provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .context("failed to select TLS protocol versions")?
+    .dangerous()
+    .with_custom_certificate_verifier(verifier)
+    .with_no_client_auth())
+}
+
 /// Build an HTTP client that trusts only `ca_pem` when talking to sidecars.
 ///
 /// # Arguments
@@ -218,17 +249,7 @@ pub fn build_tls_client(
     connect_timeout: std::time::Duration,
     request_timeout: std::time::Duration,
 ) -> Result<reqwest::Client> {
-    let roots = Arc::new(build_root_store(ca_pem)?);
-    let verifier = Arc::new(CaPinnedVerifier::new(roots, server_name)?);
-
-    let tls_config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        bindy_controller_sdk::crypto::ring_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .context("failed to select TLS protocol versions")?
-    .dangerous()
-    .with_custom_certificate_verifier(verifier)
-    .with_no_client_auth();
+    let tls_config = build_tls_config(ca_pem, server_name)?;
 
     reqwest::Client::builder()
         .use_preconfigured_tls(tls_config)

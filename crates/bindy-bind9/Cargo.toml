@@ -41,6 +41,7 @@ bindcar.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 serde-saphyr.workspace = true
 tempfile.workspace = true
 wiremock.workspace = true

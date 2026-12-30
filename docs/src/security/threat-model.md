@@ -1,6 +1,6 @@
 # Threat Model - Bindy DNS Operator
 
-**Version:** 1.34
+**Version:** 1.35
 **Last Updated:** 2026-12-29
 **Owner:** Security Team
 **Compliance:** SOX 404, PCI-DSS 6.4.1, Basel III Cyber Risk
@@ -13,6 +13,22 @@
 > ADR-0021, ADR-0022, ADR-0023, ADR-0024 as amended, ADR-0025 decisions 1
 > to 6, ADR-0026 decisions 1 to 6, ADR-0027 decisions 1 to 6 and ADR-0028
 > decisions 1 to 6 implemented; GRPCRoute as a sixth Scout source kind, #560).
+> Last full pass for a single decision 2026-12-29, against ADR-0033 (aws-lc-rs
+> crypto provider, hybrid post-quantum TLS key exchange), implemented.
+>
+> **Revision note (v1.35, 2026-12-29):** Full pass for ADR-0033. bindy's only
+> rustls crypto provider is now aws-lc-rs (ring is no longer compiled), and
+> every TLS connection offers hybrid `X25519MLKEM768` first with classical
+> fallback. Walked components, assets, actors, trust boundaries, STRIDE,
+> mitigations, accepted risks and the summary. Changes: M-40 moves from
+> planned to implemented; new planned M-82 (export the negotiated group and
+> assert it in the TLS e2e suite); accepted risk 8 narrowed to the Kubernetes
+> API classical fallback and the signature surfaces; I1 gains the in-transit
+> control; Scenario 3 records aws-lc-sys (C/assembly) as the single crypto
+> backend in the trust base, replacing ring; the summary table's supply-chain
+> gaps and residual text follow. Trust boundaries and actors are unchanged:
+> the same links carry the same assets, with stronger key exchange. ADR-0030,
+> ADR-0031 and ADR-0032 remain Proposed and not yet reflected (see v1.34).
 >
 > **Revision note (v1.34, 2026-12-29):** Targeted update for a batch of
 > hardening changes, not a full pass (the full-pass stamp above is
@@ -1639,6 +1655,12 @@ durability of the events depends on the log pipeline, accepted risk 22)
   only when it changed. Audit events carry no key material and summarise an
   API failure by status code and reason only (`kube_error_summary`), and the
   `secretRef` e2e asserts the key never appears in the operator log
+- ✅ **In transit, including harvest-now-decrypt-later** (M-40, ADR-0033,
+  2026-12-29): with `bindcarConfig.tls`, the operator-to-bindcar link is TLS
+  1.3 (ADR-0004) with hybrid `X25519MLKEM768` key exchange, so recorded
+  traffic carrying bearer tokens and key material is not decryptable by a
+  future quantum adversary; the Kubernetes API link is hybrid wherever the API
+  server supports ML-KEM (accepted risk 8 covers the classical fallback)
 - ⚠️ **PARTIAL**: RNDC key rotation is a **documented manual procedure**
   (`docs/src/security/incident-response.md`), not an automated policy. There is no
   scheduled/automatic rotation in the operator.
@@ -2533,6 +2555,12 @@ see T4, [Trust Boundary 6](#boundary-6-scout-controller))
 - Signed commits (code changes traceable)
 - Dependency version pinning in `Cargo.lock`, enforced in release builds with `--locked`
 - Manual review for major dependency updates (not enforced by the rulesets; see S3)
+- One crypto backend (ADR-0033): aws-lc-rs/aws-lc-sys, whose C and assembly
+  are compiled into the binary, is the only crypto library; it is declared in
+  the CBOM (M-39) and SBOM (M-34) and covered by the same advisory and
+  `cargo-deny` gates. It replaced ring, which also compiled C and assembly,
+  so the class of code in the trust base is unchanged while the provider is
+  larger
 
 **Residual Risk:** LOW (strong supply chain controls)
 
@@ -2709,6 +2737,7 @@ tampering (T4), not cluster-wide Secret exposure.
 | M-79 | **bindcar env reserved list complete** (2026-12-29): `bindcarConfig.envVars` cannot set any variable that changes the sidecar's authentication, TLS, listen address, write directories, or RNDC / DNS UPDATE target and key (`BINDCAR_ALLOW_INSECURE_AUTH`, `BIND_API_ADDRESS`, `API_PORT`, `BIND_KEY_DIR`, `RNDC_SERVER`, `NSUPDATE_*` added); dropped by the operator and refused by admission policy 19 | T (sidecar configuration), E | ✅ `bind9_resources/sidecar.rs` `RESERVED_BINDCAR_ENV_*`; `deploy/admission-policies/19-*` |
 | M-80 | **A new RNDC key always reaches the pods** (2026-12-29): every generated key the operator writes, including one regenerated after the Secret was deleted out of band, rolls the instance's Deployment; `bindy.firestoned.io/rotate-rndc-key` on a `Bind9Instance` replaces the key and rolls the pods on demand, regardless of `autoRotate` | S (stale or compromised RNDC key) | ✅ `bindy-controller-instance` `bind9instance/resources.rs` `requested_rndc_rotation`, `rndc_rotation_request_pending` |
 | M-81 | **Image provenance covers the cluster-level bindcar image** (2026-12-29): admission policy 15 reads `spec.global.bindcarConfig.image` on `Bind9Cluster` / `ClusterBind9Provider` (the cluster specs are flattened; no `spec.common` exists), and the fixture harness requires each reject fixture to be denied by the policy it names | T2 (image tampering) | ✅ `deploy/admission-policies/15-*`, `07-*`; `make admission-policies-test` |
+| M-40 | **Hybrid post-quantum key exchange on control-plane TLS** (2026-12-29, ADR-0033): aws-lc-rs is the only rustls crypto provider (ring is no longer compiled), installed process-wide in `main.rs` and passed explicitly to the bindcar client and its verifier. Every TLS connection offers `X25519MLKEM768` first, with classical `X25519` / `secp384r1` / `secp256r1` as fallback; TLS 1.3 only. With bindcar's PQC-only listener (bindcar ADR-0003) the bindcar link always negotiates the hybrid group; the Kubernetes API link does wherever the API server supports ML-KEM. Pinned by tests: first kx group, aws-lc-rs cipher table, and in-memory handshakes against PQC-only and classical-only servers | I1/I3 (harvest-now-decrypt-later capture of bearer tokens, zone data and TSIG/RNDC material in transit), accepted risk 8 | ✅ `crates/bindy-controller-sdk/src/crypto.rs` (`provider`), `crates/bindy/src/main.rs`, `crates/bindy-bind9/src/bind9/tls_client.rs` (`build_tls_config`); tests `crypto_tests.rs`, `tls_client_tests.rs` |
 | M-25 | **Scout Secret RBAC scoped** (fixed 2026-07-19, same day as this finding's discovery): removed the cluster-wide `secrets: get` `PolicyRule` from the `bindy-scout` `ClusterRole` entirely. Replaced with a namespaced, `resourceNames`-restricted Role (`bindy-scout-secrets-reader`) scoped to exactly the one Phase 2 kubeconfig Secret, applied only when `--remote-secret` is configured. Same-cluster-only deployments (the default) now get zero Secret access. See I4/E4/Scenario 6 for the full before/after. | I4, E4, T4 (Secret-read component), Scenario 6 | ✅ RBAC: **was the highest-priority open item in v1.1; closed same-day** |
 
 ---
@@ -2733,7 +2762,7 @@ tampering (T4), not cluster-wide Secret exposure.
 | M-28 | Field-level admission policy constraining what Scout may `patch` on Ingress/Service/route objects (e.g. only finalizer/annotation fields) | T4 | MEDIUM | New (v1.1) |
 | M-36 | Require at least one approving review (or a `CODEOWNERS`-backed review) on `main` and remove the always-on admin bypass, so no single account can land a change | S3, Scenario 3 | HIGH | New (v1.7) |
 | M-37 | Automated reproducibility check (build a release twice, compare digests) | T2, Scenario 3 | LOW | ADR-0010 follow-up |
-| M-40 | Hybrid post-quantum key exchange (`X25519MLKEM768`) on control-plane TLS: the HNDL-exposed channels carrying TSIG/RNDC secrets. Needs a crypto-provider ADR (ring has no ML-KEM) coordinated with bindcar | I1/I3 (harvest-now-decrypt-later capture of key material in transit) | MEDIUM | Roadmap 28 Phase 2 |
+| M-82 | Export the negotiated TLS key exchange group (metric or log) for the bindcar and Kubernetes API links, and assert `X25519MLKEM768` on the bindcar link in the TLS e2e suite (`make tls-transport-test`), so post-quantum protection is verified on a running cluster, not only in unit tests (M-40) | I1/I3 (a silent fallback to classical key exchange going unnoticed) | MEDIUM | Roadmap 28 Phase 2 |
 | M-29 | Revisit Dependabot auto-merge: consider requiring a human approval step for patch/minor merges, or expand e2e coverage to compensate | E3 (dependency exploit via unreviewed auto-merge) | MEDIUM | New (v1.1) |
 
 ---
@@ -2774,7 +2803,7 @@ other CRITICAL-impact threat in this document currently lacks a strong mitigatio
 
 7. **Shared watch layer (ADR-0009 §3)** - One watch per kind now feeds every controller, so a stalled watch leaves every controller of that kind acting on a stale cache until it recovers, and one slow controller slows its kind's watch for the others (backpressure). It is built on kube-runtime's `unstable-runtime-stream-control` feature, pinned to the 4.2 line. Mitigated by restart with backoff and per-kind staleness metrics (M-38); alert on `watch_last_event_timestamp_seconds`. Revisit when kube stabilises the stream APIs, or before any kube minor upgrade.
 
-8. **Quantum-capable adversary (HNDL)** - Control-plane TLS key exchange is classical (X25519/ECDHE), so traffic recorded today, including TSIG/RNDC secrets in transit, is decryptable once a cryptographically relevant quantum computer exists; DNSSEC and release signatures additionally become forgeable at that point. Accepted for now: the inventory is published per release (M-39, ADR-0011), hybrid key exchange is planned (M-40, roadmap 28 Phase 2), and the signature surfaces are blocked on upstream standardization (IETF/BIND9, Sigstore). *Revisit when:* roadmap 28's six-month watch cadence fires (first 2027-04) or any upstream ships PQC support. A full quantum-adversary modeling pass across every trust boundary is roadmap 28 Phase 5.
+8. **Quantum-capable adversary (HNDL)** - Narrowed 2026-12-29 by M-40 (ADR-0033): the bindcar link negotiates hybrid `X25519MLKEM768` key exchange (bindcar's PQC-only listener refuses anything else), and so does the Kubernetes API link wherever the API server supports ML-KEM. What remains: Kubernetes API sessions with servers that lack ML-KEM fall back to classical `X25519`/ECDHE, so that traffic recorded today is decryptable once a cryptographically relevant quantum computer exists, and a fallback is not yet observable (M-82); DNSSEC and release signatures become forgeable at that point. Accepted for now: the inventory is published per release (M-39, ADR-0011), the API-server fallback is the platform's to close (Kubernetes/Go TLS), and the signature surfaces are blocked on upstream standardization (IETF/BIND9, Sigstore). *Revisit when:* roadmap 28's six-month watch cadence fires (first 2027-04) or any upstream ships PQC support. A full quantum-adversary modeling pass across every trust boundary is roadmap 28 Phase 5.
 
 9. **Secret-supplied DNSSEC keys never roll (ADR-0012)** - With `keysFrom.secretRef`, KSK and ZSK lifetimes are pinned to `unlimited` so every primary keeps the same key set; automatic rollover would make each pod generate a different successor. A key therefore stays in use until the operator rotates it by hand (new key into the Secret, pods restarted), which lengthens the exposure window of a key that leaked unnoticed. Editing the Secret also does not roll the pods by itself. Accepted: the alternative was a DNSKEY RRset that differs per pod, which breaks validation outright. *Revisit when:* coordinated rollover lands (one signer with transfers to the other primaries, or operator-generated successors written into the Secret), or a Secret content hash on the pod template.
 
@@ -2877,7 +2906,7 @@ other CRITICAL-impact threat in this document currently lacks a strong mitigatio
 |------------------|-------------|---------|---------------|
 | **Access Control** | RBAC least privilege (main operator; `pods/status` `get`/`patch` only for the zones-loaded gate, test-pinned, ADR-0017), signed commits, B-5 Secret RBAC split, namespace-scoped operator mode (opt-in), 11 `ValidatingAdmissionPolicy` policies, Scout namespace whitelisting (opt-in, M-30), **Scout Secret RBAC scoped (M-25, fixed 2026-07-19)**, Scout records bound to their cluster and zones (M-69 to M-72, ADR-0025) | Field-level admission for Scout patches (M-28), Scout egress NetworkPolicy (M-27) | MEDIUM: driven by Scout's remaining cluster-wide `patch`/`update` on Ingress/Service/route (T4); the formerly-HIGH Secret-read risk (I4/E4) is resolved |
 | **Data Protection** | Secrets encrypted, AXFR restricted, DNSSEC zone signing (opt-in, M-14/ADR-0006), RNDC key read from the mounted Secret only (M-58), which is always the operator-owned `{instance}-rndc-key`, a `secretRef` key mirrored into it from a `bindy-` Secret (M-65, M-66), bindcar TLS CA bundle read only from the instance's namespace (M-60) | TSIG for AXFR; DNSSEC-by-default | MEDIUM |
-| **Supply Chain** | Signed commits/images, SLSA Build L3 provenance for all release artifacts (M-33), NTIA-gated SBOM attestations (M-34), anchored signer identity (M-35), gated per-release crypto inventory (M-39), `--locked` release builds, vuln scanning | Required approving reviews (M-36); operand image digest pinning (M-15); reproducibility check (M-37); hybrid PQ key exchange (M-40); revisit Dependabot auto-merge human-review gap (M-29) | LOW-MEDIUM (no required review on `main`, see S3; automated auto-merge removed a manual checkpoint, see E3; classical key exchange is HNDL-exposed, see accepted risk 8) |
+| **Supply Chain** | Signed commits/images, SLSA Build L3 provenance for all release artifacts (M-33), NTIA-gated SBOM attestations (M-34), anchored signer identity (M-35), gated per-release crypto inventory (M-39), `--locked` release builds, vuln scanning | Required approving reviews (M-36); operand image digest pinning (M-15); reproducibility check (M-37); negotiated-group verification (M-82); revisit Dependabot auto-merge human-review gap (M-29) | LOW-MEDIUM (no required review on `main`, see S3; automated auto-merge removed a manual checkpoint, see E3; classical fallback to API servers without ML-KEM is HNDL-exposed, see accepted risk 8) |
 | **Monitoring** | Kubernetes audit logs, vuln scanning, Secret audit trail with `secret_operations_total` (M-67), least-data Secret access (M-68) | Audit retention policy (M-11) | MEDIUM (event durability depends on the log pipeline, accepted risk 22) |
 | **Resilience** | Rate limiting, fail-fast on API errors and partial lists with a startup cache gate (M-56), validated, atomic RRset replacement in one UPDATE (M-57, M-62), one Scout record per DNS name written by conditional replace (M-73), Scout routes re-resolved from watch caches when their Gateway or its Services change (M-75), per-request API deadline (M-45), event-driven reconciliation with no periodic resync (M-48), zones-loaded readiness gate so a rollout never admits an empty BIND9 pod (M-49), handover at the start of termination (M-50), staggered rollouts across instances sharing a zone or cluster (M-51), resource limits | Edge DDoS protection, HPA | MEDIUM |
 | **Container Security** | Non-root, read-only FS, Pod Security Standards, unprivileged DNS port + zero added capabilities (M-23) | Network policies (reference manifest exists, not auto-applied, M-17) | LOW |

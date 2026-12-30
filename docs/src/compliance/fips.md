@@ -192,6 +192,9 @@ rustls = { version = "0.21", default-features = false, features = ["aws-lc-rs"] 
 - Native Rust integration
 
 **Limitations:**
+- bindy already runs on aws-lc-rs (ADR-0033), but not in FIPS mode: a FIPS
+  build switches the `fips` feature on and needs cmake and Go in the build
+  environment. No FIPS build is published today
 - Requires Rust code changes
 - Not yet as widely adopted as OpenSSL
 

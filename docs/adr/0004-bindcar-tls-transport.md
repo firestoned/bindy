@@ -1,8 +1,13 @@
-# ADR-0004: TLS transport to the bindcar sidecar
+# 0004: TLS transport to the bindcar sidecar
 
-## Status
+- **Status:** Accepted
+- **Date:** 2026-09-19
+- **Deciders:** Erick Bourgeois
+- **Amended:** 2026-12-29 by [ADR-0033](0033-aws-lc-rs-crypto-provider-for-hybrid-pq-key-exchange.md) (the client's crypto provider is aws-lc-rs and its first key share is hybrid `X25519MLKEM768`, which bindcar's PQC-only listener requires)
 
-Accepted — implemented in part (2026-09-19)
+## Implementation status
+
+Implemented in part (2026-09-19).
 
 Built: the CRD surface (`bindcarConfig.tls`), the sidecar wiring (TLS Secret
 mounted, `BIND_TLS_CERT` / `BIND_TLS_KEY` / `BIND_TLS_RELOAD_INTERVAL` set),
@@ -211,3 +216,8 @@ and so the trade-off is impossible to adopt by accident.
 `reqwest` is already built with `rustls-no-provider` and
 `default-features = false`, so a custom `ServerCertVerifier` can be installed
 without changing the TLS backend.
+
+ADR-0033 (2026-12-29) changed the provider under that client from ring to
+aws-lc-rs, so the client offers the hybrid `X25519MLKEM768` group first. A
+bindcar release with PQC-only TLS (bindcar ADR-0003) refuses clients without
+it, so a TLS-enabled bindy needs ADR-0033 to reach such a sidecar.
