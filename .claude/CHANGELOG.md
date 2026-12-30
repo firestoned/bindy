@@ -3,7 +3,7 @@
 **Author:** Erick Bourgeois
 
 ### Changed
-- `.github/workflows/build.yaml` (`build-extras`): the macOS ARM64 and x86_64 legs are one job on one `macos-latest` runner, building both targets in one `cargo build` (x86_64 cross-compiled, as before). Release artifacts keep their names (`bindy-macos-arm64`, `bindy-macos-amd64`); the PR check is now "Build - macOS".
+- `.github/workflows/build.yaml` (`build-extras`): the macOS ARM64 and x86_64 legs are one job on one `macos-latest` runner, building both targets in one `cargo build` (x86_64 cross-compiled, as before). The `rustup target add` step stays: `rust-toolchain.toml` pins 1.95, so the cross target must be added to that toolchain, not to the `stable` one the toolchain action sets up (without it: `can't find crate for core`). Release artifacts keep their names (`bindy-macos-arm64`, `bindy-macos-amd64`); the PR check is now "Build - macOS".
 - `.github/workflows/build.yaml` (`ci-gate`, "PR Checks Passed"): decided by `make ci-gate` instead of an inline expression, and runs `make ci-gate-test` first.
 - `scripts/ci-gate.sh` (new): passes when every gated job succeeded or was skipped; fails on any failure or cancellation, except a cancelled `build-extras` on a pull request, which only emits a warning.
 - `tests/ci_gate_test.sh` (new), `Makefile` (`ci-gate`, `ci-gate-test`).

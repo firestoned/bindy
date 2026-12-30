@@ -423,7 +423,14 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
-          targets: ${{ matrix.platform.extra_target && format('{0},{1}', matrix.platform.target, matrix.platform.extra_target) || matrix.platform.target }}
+          targets: ${{ matrix.platform.target }}
+
+      # rust-toolchain.toml pins the channel, so cargo runs that toolchain, not
+      # the one the action set up: add the cross target to it from the repo dir.
+      # macos-latest is ARM64; x86_64-apple-darwin is cross-compiled.
+      - name: Add the cross-compile target (macOS x86_64)
+        if: matrix.platform.extra_target != ''
+        run: rustup target add ${{ matrix.platform.extra_target }}
 
       - name: Cache cargo dependencies
         uses: firestoned/github-actions/rust/cache-cargo@a85380cadeed1b645728d93e539ad15f4e1f7b47 # v1.4.1
