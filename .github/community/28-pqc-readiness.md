@@ -154,11 +154,12 @@ table so the swap cannot happen silently.
       switched with it; ring is no longer compiled). The Cargo.toml comment
       now says the same. Forced by bindcar ADR-0003 (#177): bindcar's TLS
       listener accepts only hybrid ML-KEM key exchange
-- [ ] Coordinate the same decision in bindcar (its rustls/tokio-rustls pins
+- [x] Coordinate the same decision in bindcar (its rustls/tokio-rustls pins
       mirror bindy's); the server end must offer the group for the client
-      end to matter. **In flight:** bindcar moved to aws-lc-rs (#176) and
-      makes its listener PQC-only by default (#177, bindcar ADR-0003); tick
-      when #177 is released and bindy's `DEFAULT_BINDCAR_IMAGE` moves to it
+      end to matter. **Done 2026-12-30:** bindcar moved to aws-lc-rs (#176) and
+      makes its listener PQC-only by default (#177, bindcar ADR-0003),
+      released as bindcar v0.10.0; bindy's `DEFAULT_BINDCAR_IMAGE` moves to
+      it in the same release as ADR-0033
 - [x] Enable and prefer `X25519MLKEM768` for the bindy → bindcar client and
       verify the kube-client path tolerates it (kube API servers that do not
       support it must cleanly fall back to classical: hybrid is negotiated,

@@ -19,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.7.1"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.95"
 authors = ["Erick Bourgeois <erick@jeb.ca>"]
@@ -114,15 +114,14 @@ rustls-pki-types = "1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 url = "2.5.9"
 # Types-only dependency (CreateZoneRequest / ZoneConfig / SoaRecord / ZONE_TYPE_*).
-# bindcar 0.9.1's optional `k8s-token-review` feature (default = []) pulls kube 4.0 /
-# k8s-openapi 0.28, one major behind the operator's kube 5.3 / k8s-openapi 0.29 stack.
-# Never enable it here: it would put a second kube and k8s-openapi in the graph.
+# bindcar 0.10.0's optional `k8s-token-review` feature (default = []) pulls in its
+# HTTP server and TokenReview client. Never enable it here: bindy needs the types only.
 # Types only: bindy imports ZoneConfig/SoaRecord/DnsRecord/ZoneResponse and the
 # ZONE_TYPE_* constants, never the HTTP handlers. `default-features = false`
 # drops bindcar's server and TLS stacks (axum, tower-http, utoipa,
-# utoipa-swagger-ui, tower_governor, rustls, ring) from bindy's graph.
+# utoipa-swagger-ui, tower_governor, rustls) from bindy's graph.
 # See .github/community/25-bindcar-migration-v0-8-0.md section 23.
-bindcar = { version = "0.9.1", default-features = false }
+bindcar = { version = "0.10.0", default-features = false }
 prometheus = "0.14"
 axum = "0.8"
 sha2 = "0.11"

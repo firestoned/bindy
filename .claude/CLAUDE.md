@@ -13,6 +13,7 @@
 - **After ANY Rust change**: run `cargo-quality` skill (NON-NEGOTIABLE)
 - **Early returns / magic numbers / style**: `rules/rust-style.md`
 - **Event-Driven controllers**: use watch API, never polling
+- **Release prep**: survey updates first (Erick picks), version line only for minor/major, VEX + `deny.toml` re-review: `rules/release-prep.md`
 
 ---
 

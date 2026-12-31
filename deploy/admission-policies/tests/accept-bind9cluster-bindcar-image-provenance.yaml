@@ -11,4 +11,4 @@ spec:
     replicas: 1
   global:
     bindcarConfig:
-      image: ghcr.io/firestoned/bindcar:v0.9.0
+      image: ghcr.io/firestoned/bindcar:v0.10.0

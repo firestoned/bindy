@@ -215,7 +215,7 @@ Bindy provides 4 types of resources:
 - **Bind9Instance** generates Kubernetes Deployments, Services, ConfigMaps, and Secrets
 - **DNSZone** creates the zone on target BIND9 instances
 - **Record resources** add DNS records dynamically (no zone file edits!)
-- Each BIND9 pod runs an **authenticated bindcar sidecar** (`ghcr.io/firestoned/bindcar:v0.9.0`). The operator calls its HTTP API with a `bindcar`-audience ServiceAccount token validated by Kubernetes TokenReview (Mode B). See the [bindcar migration guide](docs/src/operations/migration-guide.md).
+- Each BIND9 pod runs an **authenticated bindcar sidecar** (`ghcr.io/firestoned/bindcar:v0.10.0`). The operator calls its HTTP API with a `bindcar`-audience ServiceAccount token validated by Kubernetes TokenReview (Mode B). See the [bindcar migration guide](docs/src/operations/migration-guide.md).
 
 ### Cluster-Scoped DNS with ClusterBind9Provider
 
@@ -491,7 +491,7 @@ and the [Developer Guide](https://firestoned.github.io/bindy/development/).
 
 **Prerequisites:**
 - Rust 1.95+ (pinned in `rust-toolchain.toml`)
-- Kubernetes 1.27+
+- Kubernetes 1.27+ (1.33+ with bindcar TLS enabled)
 
 **Build & Test:**
 ```bash

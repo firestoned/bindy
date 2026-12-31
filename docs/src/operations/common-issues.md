@@ -707,7 +707,7 @@ kubectl rollout restart deployment/bindy -n bindy-system
 (no `BIND_API_TOKEN`), so the image **must** be built with `--features
 k8s-token-review`. Published images `>= v0.7.2` include it; `v0.7.0`/`v0.7.1` do not.
 
-**Solution:** use `ghcr.io/firestoned/bindcar:v0.9.0` (the current default) or
+**Solution:** use `ghcr.io/firestoned/bindcar:v0.10.0` (the current default) or
 any `>= v0.7.2`. If you pin `bindcarConfig.image`, bump it to `v0.7.2+`.
 
 ### Operator gets HTTP 401 from the bindcar API
@@ -733,6 +733,24 @@ kubectl get deploy/bindy -n bindy-system -o jsonpath='{.spec.template.spec.volum
 - **Wrong allow-list** → `BIND_ALLOWED_SERVICE_ACCOUNTS` must name the **operator** SA (`system:serviceaccount:<ns>:bindy`), not the operand `bind9` SA.
 
 See the [bindcar 0.7.x migration guide](./migration-guide.md) and [RBAC](./rbac.md).
+
+### Pod never becomes Ready with bindcar TLS: "NoKxGroupsInCommon"
+
+**Symptom:** with `bindcarConfig.tls` set, the operand pod stays `0/2`
+Ready, and the `api` container logs a refused handshake every few seconds
+from the node's address:
+`TLS handshake with <node-ip>:<port> refused: peer is incompatible: NoKxGroupsInCommon`.
+
+**Cause:** bindcar 0.10 accepts only TLS 1.3 with a hybrid ML-KEM key
+exchange (bindcar ADR-0003). The kubelet runs the sidecar's HTTPS readiness
+probe, and kubelets before Kubernetes 1.33 are built with Go 1.23 or older,
+which offers no ML-KEM group. The probe never completes, so the pod is never
+Ready.
+
+**Solution:** run Kubernetes 1.33 or later on the nodes that host BIND9 pods
+(check the `VERSION` column of `kubectl get nodes -o wide`). bindcar's
+opt-out, `BIND_TLS_KEY_EXCHANGE=pqc-preferred`, is not available on sidecars
+bindy manages. See [Migrating to bindcar 0.10.0](./migration-guide.md#migrating-to-bindcar-0100).
 
 ## Pod Restarts and Node Drains
 
