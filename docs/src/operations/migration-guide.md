@@ -2,6 +2,43 @@
 
 This document collects the breaking-change migrations for Bindy, newest first.
 
+## Migrating to bindcar 0.10.0
+
+Bindy now provisions **bindcar 0.10.0** (`ghcr.io/firestoned/bindcar:v0.10.0`).
+Read bindcar's own
+[upgrading-to-0.10 guide](https://github.com/firestoned/bindcar/blob/main/docs/src/operations/upgrading-to-0.10.md)
+for the full list; for bindy deployments:
+
+- **TLS is post-quantum only (bindcar ADR-0003).** With `bindcarConfig.tls`
+  set, bindcar 0.10 accepts only TLS 1.3 with a hybrid ML-KEM key exchange.
+  This bindy release connects with `X25519MLKEM768` (ADR-0033, next
+  section); older bindy releases are refused at the handshake. The default
+  image moves to 0.10 only in this release, so default installs upgrade both
+  together. **If you override `bindcarConfig.image`, upgrade bindy first,**
+  then point the image at 0.10. bindcar's opt-out,
+  `BIND_TLS_KEY_EXCHANGE=pqc-preferred`, cannot be set on sidecars bindy
+  manages: bindy reserves the `BIND_TLS_*` variables.
+- **bindcar TLS needs Kubernetes 1.33 or later.** With TLS on, the kubelet
+  probes the sidecar's readiness over HTTPS, and kubelets before 1.33 (built
+  with Go 1.23 or older) offer no ML-KEM key exchange. bindcar refuses the
+  handshake (`NoKxGroupsInCommon` in its log) and the pod never becomes
+  Ready. Upgrade the nodes to 1.33+ before enabling `bindcarConfig.tls` with
+  bindcar 0.10. Clusters without bindcar TLS are unaffected: that probe is
+  plain HTTP.
+- **Readiness is stricter.** bindcar's readiness endpoint now returns `503`
+  when not ready, so the sidecar's readiness probe takes a pod out of service
+  while RNDC is unreachable instead of reporting it ready.
+- **An empty transfer list means no transfers.** bindcar renders
+  `allow-transfer { none; }` for an empty `allowTransfer` instead of leaving
+  BIND's default. bindy sends an empty list only when a zone has no secondary
+  servers, so the intended behaviour is unchanged.
+- **Existing ACLs survive updates, and zone writes are serialized.** A zone
+  update no longer narrows or drops ACL entries bindcar's model cannot hold
+  (prefixes, keys, negation), and concurrent writes to one instance no longer
+  lose each other's changes.
+- **Building bindcar from source needs Rust 1.95.** bindy already requires
+  1.95; the published images are unaffected.
+
 ## Hybrid post-quantum TLS to bindcar and the Kubernetes API (ADR-0033)
 
 bindy's TLS crypto provider moves from ring to aws-lc-rs. Every TLS

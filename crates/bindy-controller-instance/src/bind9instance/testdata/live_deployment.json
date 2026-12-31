@@ -248,7 +248,7 @@
                 "value": "1"
               }
             ],
-            "image": "ghcr.io/firestoned/bindcar:v0.9.0",
+            "image": "ghcr.io/firestoned/bindcar:v0.10.0",
             "imagePullPolicy": "IfNotPresent",
             "name": "api",
             "ports": [

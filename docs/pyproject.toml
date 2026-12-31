@@ -11,7 +11,7 @@ readme = "README.md"
 package-mode = false
 
 [tool.poetry.dependencies]
-python = "^3.10"
+python = "^3.11.5"
 
 # Core MkDocs and Material theme
 mkdocs = "^1.5.3"
@@ -20,11 +20,13 @@ mkdocs-material = "^9.5.0"
 # MkDocs plugins
 mkdocs-git-revision-date-localized-plugin = "^1.2.4"
 mkdocs-minify-plugin = "^0.8.0"
-mkdocs-redirects = "^1.2.1"
+# Held below 1.2.3, which adds properdocs (the ProperDocs fork of MkDocs) as a
+# second docs engine next to mkdocs. Revisit when the docs move to ProperDocs.
+mkdocs-redirects = ">=1.2.1,<1.2.3"
 mkdocs-macros-plugin = "^1.0.5"
 
 # Markdown extensions
-pymdown-extensions = "^11.0.1"
+pymdown-extensions = "^14.1"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]

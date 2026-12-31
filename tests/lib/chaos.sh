@@ -33,7 +33,7 @@ CHAOS_REVERSE_ZONE="2.0.192.in-addr.arpa"
 # The zone step 12 deletes and recreates under the other name, alternating.
 CHAOS_EXTRA_ZONES=("chaos-a.test" "chaos-b.test")
 CHAOS_EXTRA_ZONE_IP="192.0.2.99"
-CHAOS_BINDCAR_IMAGE="${BINDCAR_IMAGE:-ghcr.io/firestoned/bindcar:v0.9.0}"
+CHAOS_BINDCAR_IMAGE="${BINDCAR_IMAGE:-ghcr.io/firestoned/bindcar:v0.10.0}"
 CHAOS_TOOLS_IMAGE="${CHAOS_TOOLS_IMAGE:-docker.io/internetsystemsconsortium/bind9:9.18}"
 CHAOS_TOOLS_POD="chaos-tools"
 CHAOS_PROBER_POD="chaos-prober"

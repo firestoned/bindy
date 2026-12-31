@@ -4,7 +4,7 @@ Before installing Bindy, ensure your environment meets these requirements.
 
 ## Kubernetes Cluster
 
-- **Kubernetes Version**: 1.24 or later
+- **Kubernetes Version**: 1.24 or later; 1.33 or later on the nodes when bindcar TLS (`bindcarConfig.tls`) is enabled, because bindcar 0.10 accepts only a post-quantum key exchange and older kubelets cannot complete its HTTPS readiness probe
 - **Access Level**: Cluster admin access (for CRD and RBAC installation)
 - **Namespace**: Ability to create namespaces (recommended: `bindy-system`)
 

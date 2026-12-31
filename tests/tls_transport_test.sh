@@ -66,7 +66,11 @@ CERT_MANAGER_FALLBACK="v1.16.2"
 # bindcar serves its API here; the sidecar listens on the same port whether or
 # not TLS is on, which is what makes assertion 3 meaningful.
 BINDCAR_PORT=8080
-CURL_IMAGE="curlimages/curl:8.11.1"
+# The probe client must offer ML-KEM: bindcar 0.10 accepts only the hybrid
+# X25519MLKEM768 key exchange (bindcar ADR-0003). curl 8.24.0 is built on
+# OpenSSL 3.5, whose default groups include it; 8.11.1 (OpenSSL 3.3) is
+# refused at the handshake.
+CURL_IMAGE="curlimages/curl:8.24.0"
 # How long a probe Pod gets to pull, run and terminate.
 PROBE_TIMEOUT_SECS=120
 

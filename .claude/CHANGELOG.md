@@ -1,3 +1,51 @@
+## [2026-12-30 14:30] - CI on Kubernetes 1.37; bindcar TLS needs Kubernetes 1.33+
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.github/workflows/e2e.yaml`, `.github/workflows/build.yaml`: kind `v0.24.0` (Kubernetes 1.31) to `v0.33.0` (Kubernetes 1.37); kubectl `v1.31.0` to `v1.37.0`.
+- `docs/src/operations/migration-guide.md`, `docs/src/installation/prerequisites.md`, `README.md`: bindcar TLS requires Kubernetes 1.33+ on the nodes.
+- `docs/src/operations/common-issues.md`: troubleshooting entry for "pod never Ready with bindcar TLS: NoKxGroupsInCommon".
+- `tests/tls_transport_test.sh`: probe image `curlimages/curl:8.11.1` (OpenSSL 3.3.2, no ML-KEM) to `8.24.0` (OpenSSL 3.5.10). The suite's HTTPS assertion was refused with `NoKxGroupsInCommon` once the kubelet probe passed on 1.37. Checked on slate against `bindcar:v0.10.0` with TLS: 8.24.0 gets `{"status":"healthy"}`, 8.11.1 gets a handshake failure.
+
+### Why
+PR #623's TLS e2e suite failed: the `tlsdemo-primary-0` pod never became Ready. The kubelet's HTTPS readiness probe on the bindcar sidecar was refused every 2 seconds with `NoKxGroupsInCommon`. bindcar 0.10 accepts only the hybrid `X25519MLKEM768` exchange (bindcar ADR-0003); Kubernetes 1.31 and 1.32 kubelets are built with Go 1.22/1.23 (`godebug default=go1.23`) and offer no ML-KEM group. From 1.33 (`godebug default=go1.24`) Go's TLS client offers `X25519MLKEM768` by default. Erick chose to require 1.33+ for bindcar TLS rather than weaken the probe. Clusters without bindcar TLS are unaffected (the probe is plain HTTP).
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [ ] Config change only
+- [x] Documentation only (plus CI)
+
+## [2026-12-30 05:00] - Release prep v0.9.0: bindcar 0.10.0, dependency updates, VEX and deny.toml review
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.toml`: workspace version `0.7.1` to `0.9.0` (minor release: bindcar 0.10 upgrade ordering, ADR-0033 provider change); `bindcar` crate `0.9.1` to `0.10.0` (types bindy imports unchanged; comment updated).
+- `Cargo.lock`: `cargo update` takes 43 compatible updates (reqwest 0.13.6, hyper 1.13.1, hyper-rustls 0.27.11, cc 1.16, indexmap 2.15, syn 3.0.12, tracing-core 0.1.37, ...); tower-http, walkdir, same-file, winapi-util and combine leave the lockfile. Unchanged: json-patch 4.2 (6.0 ignored, held by kube), matchit 0.8.4 (held by axum).
+- `crates/bindy-api/src/constants.rs`: `DEFAULT_BINDCAR_IMAGE` to `ghcr.io/firestoned/bindcar:v0.10.0` (bindcar ADR-0003: PQC-only TLS listener; safe because this release carries ADR-0033). Image pins also in `crd.rs` rustdoc (and regenerated CRDs), `examples/`, `README.md`, `tests/lib/*.sh`, `tests/regression_test.sh`, admission-policy test fixtures, the live-deployment test fixture and `docs/src/operations/common-issues.md`.
+- `docs/src/operations/migration-guide.md`: "Migrating to bindcar 0.10.0" (PQC-only TLS and upgrade ordering, stricter readiness, empty `allowTransfer` means none, ACL preservation and serialized writes, Rust 1.95 for source builds; links bindcar's upgrading-to-0.10 guide).
+- `.github/community/28-pqc-readiness.md`, `ROADMAPS.md`: roadmap 28 Phase 2 bindcar coordination item done.
+- `docs/pyproject.toml`, `docs/poetry.lock`: Python floor `^3.11.5` (3.10 is EOL; pymdown-extensions 14 needs 3.11.5, CI uses 3.11); pymdown-extensions `^14.1`; mkdocs-material 9.8.3, git-revision-date-localized 1.8.1 and other compatible updates. mkdocs-redirects held below 1.2.3, which adds properdocs (the ProperDocs fork of MkDocs) as a second docs engine.
+- `.claude/rules/release-prep.md` (new) and a pointer in `.claude/CLAUDE.md`: the release-prep process from banlieue and mediatore (update survey first, version line only for minor/major, VEX and deny.toml re-review), adapted to bindy.
+
+### Reviews
+- **Update survey:** base image digests (debian:13-slim, distroless cc-debian13, wolfi-base, glibc-dynamic) and firestoned/github-actions v1.4.1 already current; no open Dependabot PRs. `rust-version` 1.95 unchanged.
+- **VEX review:** all 5 statements removed (CVE-2023-45288, CVE-2024-24791, CVE-2023-0464, CVE-2024-0727, CVE-2024-2961). None appears, by id or alias, in a grype scan without VEX of `ghcr.io/firestoned/bindy:v0.8.3` or `:v0.8.3-distroless`, so they suppressed nothing; the OpenSSL statements also claimed the base images carry no libssl, which is false for distroless cc-debian13 (`libssl3t64`). `vex/bindy.openvex.json` stays as a valid document with no statements (version 2); `make vex-validate` passes.
+- **deny.toml review:** no `ignore`, `skip` or `skip-tree` entries. The `0BSD` licence allowance matched no crate (`license-not-encountered`) and is removed. `make cargo-deny`: advisories, bans, licenses, sources ok.
+- **Scan findings without a statement** (v0.8.3 images, OS packages only, no Rust crates): Wolfi `bind` 9.20.30 (fixed 9.20.31, taken by the unpinned `apk add` at release build) and `glibc` 2.44-r9 (fixed 2.44-r38) in the chainguard image; Debian `libssl3t64`, `zlib1g`, `libzstd1` fixes plus unfixed `libc6`/gcc/systemd/util-linux entries in distroless. Rescan the v0.9.0 images after release.
+
+### Verification
+- slate (Linux x86_64, Rust 1.95): `cargo fmt --check` ok; `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean; `cargo test --workspace --all-features` 2329 passed, 0 failed; cargo-machete clean; `cargo build --release -p bindy` (fat LTO) builds AWS-LC with no cmake; `cargo tree -i ring --all-features -e all --target all` empty; `make cargo-deny` ok.
+- Mac: `cargo fmt --check`, clippy clean, `cargo test --workspace --all-features` 2329 passed; `make vex-validate`, `make cargo-deny` pass.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2026-12-29 22:00] - aws-lc-rs crypto provider: hybrid post-quantum TLS to bindcar and the kube API (ADR-0033)
 
 **Author:** Erick Bourgeois
