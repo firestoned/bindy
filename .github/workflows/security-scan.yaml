@@ -644,11 +644,17 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The runner image sets PIPX_HOME=/opt/pipx, which other accounts can write
+      # to. Newer pipx releases refuse to install there, so every run from
+      # 2026-12-07 failed before Semgrep scanned anything. Use directories
+      # private to this job.
       - name: Install pipx
         run: |
           python3 -m pip install --user pipx
-          python3 -m pipx ensurepath
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "PIPX_HOME=$RUNNER_TEMP/pipx" >> "$GITHUB_ENV"
+          echo "PIPX_BIN_DIR=$RUNNER_TEMP/pipx-bin" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/pipx-bin" >> "$GITHUB_PATH"
 
       - name: Install Semgrep
         run: make semgrep-install
