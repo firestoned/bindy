@@ -2,6 +2,26 @@
 
 This document collects the breaking-change migrations for Bindy, newest first.
 
+## Enabling bindcar TLS on a running cluster (bindy 0.9.1)
+
+No CRD, RBAC or admission change.
+
+- **Turning `bindcarConfig.tls` on for an existing cluster now works.** Up to
+  0.9.0 the operator's Deployment patch carried the sidecar's TLS environment
+  and pod volume but not its volume mount, container ports or readiness
+  probe. bindcar then exited with `failed to read TLS certificate ... No such
+  file or directory` and the rollout stalled (the old pod kept serving). A
+  cluster created with TLS already on was not affected. See
+  [Enabling bindcar TLS](bindcar-tls.md) for the procedure.
+- **One-off probe correction.** Existing Deployments may still carry the
+  sidecar readiness timing of an older release (`initialDelaySeconds: 10`,
+  `periodSeconds: 5`) because the probe was never patched. The next pod
+  template change (any `bindcarConfig` edit, for example) brings it to the
+  current values. Upgrading the operator alone rolls nothing.
+- **If TLS is stuck half-enabled on 0.9.0**, remove the `tls` block first
+  (the pods return to their previous template), upgrade bindy, then enable
+  TLS again.
+
 ## Migrating to bindcar 0.10.0
 
 Bindy now provisions **bindcar 0.10.0** (`ghcr.io/firestoned/bindcar:v0.10.0`).
@@ -13,8 +33,13 @@ for the full list; for bindy deployments:
   set, bindcar 0.10 accepts only TLS 1.3 with a hybrid ML-KEM key exchange.
   This bindy release connects with `X25519MLKEM768` (ADR-0033, next
   section); older bindy releases are refused at the handshake. The default
-  image moves to 0.10 only in this release, so default installs upgrade both
-  together. **If you override `bindcarConfig.image`, upgrade bindy first,**
+  image moves to 0.10 only in this release, so default installs cannot pair
+  an old operator with a PQC-only sidecar. **Running pods keep their
+  bindcar image after the operator upgrade:** the operator applies the new
+  default on the next pod template change of each instance, not on its own.
+  To move now, make a harmless `bindcarConfig` change (an `envVars` entry,
+  for example); the instances then roll one at a time.
+  **If you override `bindcarConfig.image`, upgrade bindy first,**
   then point the image at 0.10. bindcar's opt-out,
   `BIND_TLS_KEY_EXCHANGE=pqc-preferred`, cannot be set on sidecars bindy
   manages: bindy reserves the `BIND_TLS_*` variables.

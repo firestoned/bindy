@@ -1696,6 +1696,32 @@ fn build_deployment_patch(deployment: &Deployment) -> serde_json::Value {
             api_patch["env"] = serde_json::Value::Array(items);
         }
 
+        // Ports, mounts and the readiness probe are bindy's alone too, and
+        // each follows bindcarConfig: the port moves the listener, and TLS
+        // adds the key pair mount and switches the probe to HTTPS. Leaving
+        // them out meant enabling TLS on a running cluster delivered the env
+        // vars and the pod volume but not the mount, so bindcar exited on a
+        // missing certificate file. Lists are replaced whole so an entry bindy
+        // no longer renders (the TLS mount after TLS is turned off) leaves the
+        // pod; the probe is replaced whole so a changed handler does not merge
+        // with the old one.
+        let replace_list = |items: Vec<serde_json::Value>| {
+            let mut list = vec![json!({"$patch": "replace"})];
+            list.extend(items);
+            serde_json::Value::Array(list)
+        };
+        if let Some(ref ports) = api.ports {
+            api_patch["ports"] = replace_list(ports.iter().map(|p| json!(p)).collect());
+        }
+        if let Some(ref mounts) = api.volume_mounts {
+            api_patch["volumeMounts"] = replace_list(mounts.iter().map(|m| json!(m)).collect());
+        }
+        if let Some(ref probe) = api.readiness_probe {
+            let mut probe_patch = json!(probe);
+            probe_patch["$patch"] = json!("replace");
+            api_patch["readinessProbe"] = probe_patch;
+        }
+
         // Only include imagePullPolicy if it exists (from bindcarConfig)
         if let Some(ref pull_policy) = api.image_pull_policy {
             api_patch["imagePullPolicy"] = json!(pull_policy);

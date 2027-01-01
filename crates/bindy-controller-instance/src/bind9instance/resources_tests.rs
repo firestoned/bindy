@@ -1704,6 +1704,142 @@ mod tests {
             );
         }
 
+        /// A desired Deployment for an instance whose sidecar serves TLS.
+        fn tls_deployment() -> Deployment {
+            use crate::crd::{BindcarConfig, BindcarTlsConfig, CaBundleKeyRef, CaBundleSource};
+            #[allow(deprecated)]
+            let inst = Bind9Instance {
+                metadata: ObjectMeta {
+                    name: Some("primary-0".into()),
+                    namespace: Some("dns".into()),
+                    uid: Some("test-instance-uid".into()),
+                    ..Default::default()
+                },
+                spec: Bind9InstanceSpec {
+                    cluster_ref: "my-dns".into(),
+                    role: ServerRole::Primary,
+                    replicas: Some(1),
+                    version: Some("9.18".into()),
+                    image: None,
+                    config_map_refs: None,
+                    config: None,
+                    primary_servers: None,
+                    volumes: None,
+                    volume_mounts: None,
+                    rndc_secret_ref: None,
+                    rndc_key: None,
+                    storage: None,
+                    placement: None,
+                    bindcar_config: Some(BindcarConfig {
+                        image: None,
+                        image_pull_policy: None,
+                        resources: None,
+                        port: None,
+                        service_spec: None,
+                        log_level: None,
+                        env_vars: None,
+                        tls: Some(BindcarTlsConfig {
+                            enabled: Some(true),
+                            secret_name: Some("bindy-bindcar-tls".into()),
+                            ca_bundle: Some(CaBundleSource {
+                                config_map_ref: None,
+                                secret_ref: Some(CaBundleKeyRef {
+                                    name: "bindy-bindcar-tls".into(),
+                                    key: Some("ca.crt".into()),
+                                }),
+                            }),
+                            server_name: None,
+                            reload_interval_seconds: None,
+                        }),
+                    }),
+                },
+                status: None,
+            };
+            build_deployment("primary-0", "dns", &inst, None, None, "rndc-key")
+                .expect("build_deployment")
+        }
+
+        /// The bindcar container's fragment of a full Deployment patch.
+        fn bindcar_patch(desired: &Deployment) -> serde_json::Value {
+            let patch = build_deployment_patch(desired);
+            patch["spec"]["template"]["spec"]["containers"]
+                .as_array()
+                .expect("containers patch is a list")
+                .iter()
+                .find(|c| c["name"] == crate::constants::CONTAINER_NAME_BINDCAR)
+                .cloned()
+                .expect("the bindcar container is patched")
+        }
+
+        #[test]
+        fn enabling_tls_patches_the_bindcar_mount_and_https_probe() {
+            // Live on core, 2027-01-01: enabling bindcarConfig.tls on a running
+            // cluster patched the TLS env vars and the pod volume but not the
+            // bindcar volumeMount or the readiness probe scheme. bindcar exited
+            // ("failed to read TLS certificate ... No such file or directory")
+            // and the rollout stalled. Every field bindy renders on the bindcar
+            // container must reach an existing Deployment.
+            let api = bindcar_patch(&tls_deployment());
+
+            let mounts = api["volumeMounts"]
+                .as_array()
+                .expect("bindcar volumeMounts are patched");
+            assert_eq!(
+                mounts.first(),
+                Some(&serde_json::json!({"$patch": "replace"})),
+                "bindcar mounts must be replaced whole: {mounts:?}"
+            );
+            assert!(
+                mounts.iter().any(|m| m["name"] == "bindcar-tls"
+                    && m["mountPath"] == "/etc/bindcar/tls"
+                    && m["readOnly"] == true),
+                "the TLS key pair mount reaches the sidecar: {mounts:?}"
+            );
+
+            let probe = &api["readinessProbe"];
+            assert_eq!(probe["httpGet"]["scheme"], "HTTPS", "{probe}");
+            assert_eq!(
+                probe["$patch"], "replace",
+                "the probe is bindy's alone and replaced whole: {probe}"
+            );
+        }
+
+        #[test]
+        fn disabling_tls_drops_the_bindcar_mount_and_probes_over_http() {
+            // The reverse: with TLS off again the mount must leave the pod
+            // (a replace list, not a merge that keeps the old entry) and the
+            // probe must go back to HTTP.
+            let api = bindcar_patch(&deployment());
+            let mounts = api["volumeMounts"]
+                .as_array()
+                .expect("bindcar volumeMounts are patched");
+            assert!(
+                mounts.iter().all(|m| m["name"] != "bindcar-tls"),
+                "{mounts:?}"
+            );
+            assert_eq!(api["readinessProbe"]["httpGet"]["scheme"], "HTTP");
+        }
+
+        #[test]
+        fn the_bindcar_ports_are_patched() {
+            // bindcarConfig.port moves the listener and the probe together;
+            // the container port has to follow on an existing Deployment too.
+            let api = bindcar_patch(&deployment());
+            let ports = api["ports"].as_array().expect("bindcar ports are patched");
+            assert_eq!(
+                ports.first(),
+                Some(&serde_json::json!({"$patch": "replace"})),
+                "{ports:?}"
+            );
+            assert!(
+                ports
+                    .iter()
+                    .skip(1)
+                    .all(|p| p.get("containerPort").is_some()),
+                "{ports:?}"
+            );
+        }
+
         #[test]
         fn an_identical_deployment_is_no_change() {
             assert_eq!(
