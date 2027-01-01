@@ -734,6 +734,22 @@ kubectl get deploy/bindy -n bindy-system -o jsonpath='{.spec.template.spec.volum
 
 See the [bindcar 0.7.x migration guide](./migration-guide.md) and [RBAC](./rbac.md).
 
+### Sidecar exits after enabling TLS: "failed to read TLS certificate"
+
+**Symptom:** after adding `bindcarConfig.tls` to a running cluster, the first
+instance's new pod stays `1/2` and its `api` container restarts with:
+`failed to read TLS certificate from /etc/bindcar/tls/tls.crt: I/O error: No such file or directory`.
+The old pod keeps serving, and the operator logs `Failed to check if zone
+... exists on endpoint` for every instance of the cluster.
+
+**Cause:** bindy 0.9.0 and older patched the sidecar's TLS environment and
+the pod volume onto existing Deployments, but not the volume mount or the
+HTTPS readiness probe.
+
+**Solution:** remove the `tls` block (the Deployment returns to its previous
+template and the stuck pod goes away), upgrade bindy to 0.9.1 or later, then
+enable TLS again as described in [Enabling bindcar TLS](bindcar-tls.md).
+
 ### Pod never becomes Ready with bindcar TLS: "NoKxGroupsInCommon"
 
 **Symptom:** with `bindcarConfig.tls` set, the operand pod stays `0/2`

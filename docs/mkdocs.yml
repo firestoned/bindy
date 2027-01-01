@@ -245,6 +245,7 @@ nav:
       - Configuration:
           - Overview: operations/configuration.md
           - Environment Variables: operations/env-vars.md
+          - bindcar TLS: operations/bindcar-tls.md
           - RBAC: operations/rbac.md
           - Operands in Other Namespaces: operations/multi-namespace.md
           - Resource Limits: operations/resources.md

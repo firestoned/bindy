@@ -1,3 +1,26 @@
+## [2027-01-01 19:30] - Fix: enabling bindcar TLS on a running cluster; bindcar TLS guide
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `crates/bindy-controller-instance/src/bind9instance/resources.rs`: `build_deployment_patch` now carries the bindcar container's `ports` and `volumeMounts` (strategic-merge `$patch: replace` lists) and its `readinessProbe` (`$patch: replace` map), next to the image, env, pull policy and resources it already carried.
+- `crates/bindy-controller-instance/src/bind9instance/resources_tests.rs`: three regression tests (TLS on patches the key pair mount and an HTTPS probe; TLS off drops the mount and probes over HTTP; ports are replaced whole).
+- `docs/src/operations/bindcar-tls.md` (new, in the nav under Configuration): enabling bindcar TLS with cert-manager (dedicated CA, one sidecar certificate, where the operator reads the CA), what the rollout does, checks, certificate and CA rotation, turning TLS off, troubleshooting.
+- `docs/src/operations/migration-guide.md`: "Enabling bindcar TLS on a running cluster (bindy 0.9.1)"; the bindcar 0.10.0 section no longer claims running pods move to the new default image with the operator (they move on the next pod template change).
+- `docs/src/operations/common-issues.md`: "Sidecar exits after enabling TLS: failed to read TLS certificate".
+
+### Why
+Enabling `bindcarConfig.tls` on the core cluster (bindy 0.9.0, bindcar 0.10.0) rolled the first instance to a template with `BIND_TLS_CERT`/`BIND_TLS_KEY` and the `bindcar-tls` pod volume but without the container's volume mount and with the readiness probe still on HTTP: bindcar exited on the missing certificate file and the rollout stalled. The create path renders the whole Deployment, which is why the TLS e2e suite (TLS on from creation) passed. TLS was rolled back on core with no DNS impact (external watcher: 0 failed probes). Server-side dry runs of the patch this code produces, against core's live Deployment, give the mount, the HTTPS probe, the volume and the env with TLS on, and with TLS off differ from the live template only in the readiness timing an older release rendered (10 s / 5 s against 2 s / 2 s), which the missing probe patch had left behind.
+
+### Verification
+- slate: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cargo test --workspace --all-features` 2332 passed, 0 failed (the three new tests failed before the fix).
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout (operator image; BIND9 pods roll only on their next template change)
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2027-01-01 13:00] - Fix the nightly Semgrep job: private pipx directories
 
 **Author:** Erick Bourgeois
