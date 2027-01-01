@@ -1,3 +1,19 @@
+## [2027-01-01 13:00] - Fix the nightly Semgrep job: private pipx directories
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `.github/workflows/security-scan.yaml`: the Semgrep job sets `PIPX_HOME` and `PIPX_BIN_DIR` to directories under `$RUNNER_TEMP` and puts the latter on `PATH`. `pipx ensurepath` is dropped (it edits shell profiles, which workflow steps do not read).
+
+### Why
+Every scheduled run from 2026-12-07 failed at "Install Semgrep", so no SAST scan has run since 2026-12-06. The workflow installs the latest pipx, and the runner image sets `PIPX_HOME=/opt/pipx`. pipx 1.19.2 accepted that directory; by 1.21.3 pipx refuses it because other accounts can write to it ("Cannot write the shared pip path").
+
+### Impact
+- [ ] Breaking change
+- [ ] Requires cluster rollout
+- [x] Config change only (CI)
+- [ ] Documentation only
+
 ## [2026-12-30 14:30] - CI on Kubernetes 1.37; bindcar TLS needs Kubernetes 1.33+
 
 **Author:** Erick Bourgeois
