@@ -52,4 +52,59 @@ mod tests {
 
         assert_eq!(manager.instance_namespace(), Some("dns"));
     }
+
+    /// ADR-0034: a manager built from the stores knows how each of the
+    /// instance's pods serves bindcar, so it reaches an unrolled plaintext
+    /// pod over http while the spec (here: none) says nothing about TLS.
+    #[test]
+    fn manager_uses_the_transport_of_each_cached_pod() {
+        use crate::constants::CONTAINER_NAME_BINDCAR;
+        use crate::labels::K8S_INSTANCE;
+        use crate::peers::BINDCAR_TLS_CERT_ENV;
+        use k8s_openapi::api::core::v1::{Container, EnvVar, PodSpec, PodStatus};
+        use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+
+        ensure_crypto_provider();
+        let tls_pod = Pod {
+            metadata: ObjectMeta {
+                name: Some("inst-new".to_string()),
+                namespace: Some("dns".to_string()),
+                labels: Some([(K8S_INSTANCE.to_string(), "inst".to_string())].into()),
+                ..Default::default()
+            },
+            spec: Some(PodSpec {
+                containers: vec![Container {
+                    name: CONTAINER_NAME_BINDCAR.to_string(),
+                    env: Some(vec![EnvVar {
+                        name: BINDCAR_TLS_CERT_ENV.to_string(),
+                        value: Some("/etc/bindcar/tls/tls.crt".to_string()),
+                        ..Default::default()
+                    }]),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            status: Some(PodStatus {
+                pod_ip: Some("10.0.0.1".to_string()),
+                ..Default::default()
+            }),
+        };
+        let (store, mut writer) = reflector::store();
+        writer.apply_watcher_event(&watcher::Event::Init);
+        writer.apply_watcher_event(&watcher::Event::InitApply(tls_pod));
+        writer.apply_watcher_event(&watcher::Event::InitDone);
+        let mut stores = empty_stores();
+        stores.bind9_pods = MultiStore::new(vec![store]);
+
+        let manager = stores.create_bind9_manager_for_instance("inst", "dns");
+
+        assert_eq!(
+            manager.qualify_server("10.0.0.1:8080"),
+            "https://10.0.0.1:8080"
+        );
+        assert_eq!(
+            manager.qualify_server("10.0.0.2:8080"),
+            "http://10.0.0.2:8080"
+        );
+    }
 }

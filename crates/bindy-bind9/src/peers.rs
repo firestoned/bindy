@@ -13,14 +13,22 @@
 //!
 //! Everything here is pure: the caller hands in the store contents.
 
-use crate::constants::{CONDITION_STATUS_TRUE, ZONES_LOADED_CONDITION_TYPE};
+use crate::constants::{
+    CONDITION_STATUS_TRUE, CONTAINER_NAME_BINDCAR, ZONES_LOADED_CONDITION_TYPE,
+};
 use crate::crd::{InstanceReference, ZoneTransferPeers};
 use crate::labels::K8S_INSTANCE;
 use k8s_openapi::api::core::v1::{Pod, Service};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The `status.phase` of a pod whose containers have started.
 pub const POD_PHASE_RUNNING: &str = "Running";
+
+/// The bindcar environment variable naming its certificate. bindcar serves
+/// TLS exactly when it is set (ADR-0004), so its presence on a pod's bindcar
+/// container says how that pod is reached (ADR-0034).
+pub const BINDCAR_TLS_CERT_ENV: &str = "BIND_TLS_CERT";
 
 /// The `spec.clusterIP` value of a headless Service.
 const HEADLESS_CLUSTER_IP: &str = "None";
@@ -204,6 +212,81 @@ pub fn service_cluster_ip(service: &Service) -> Option<String> {
         .as_deref()
         .filter(|ip| !ip.is_empty() && *ip != HEADLESS_CLUSTER_IP)
         .map(str::to_string)
+}
+
+/// Whether the pod's bindcar container serves TLS (ADR-0034).
+///
+/// Read from the container's environment, which cannot change on a running
+/// pod, so it states how that bindcar process was started. A pod annotation
+/// would not do: annotations can be edited in place, and removing one would
+/// make the operator send its token in plaintext.
+///
+/// # Arguments
+/// * `pod` - A BIND9 pod
+#[must_use]
+pub fn pod_serves_bindcar_tls(pod: &Pod) -> bool {
+    pod.spec
+        .as_ref()
+        .and_then(|spec| {
+            spec.containers
+                .iter()
+                .find(|container| container.name == CONTAINER_NAME_BINDCAR)
+        })
+        .and_then(|container| container.env.as_ref())
+        .is_some_and(|env| env.iter().any(|var| var.name == BINDCAR_TLS_CERT_ENV))
+}
+
+/// How each of `instance_name`'s pods serves bindcar: pod IP to `true` for
+/// TLS, `false` for plaintext (ADR-0034).
+///
+/// Covers every pod of the instance that has an IP, admitted or not, running
+/// or leaving: the operator writes to pods the zones-loaded gate still holds
+/// out of Service, and cleans up on pods that are terminating. When a
+/// terminating pod and a live pod report the same IP, the live pod decides.
+///
+/// # Arguments
+/// * `pods` - Every pod in the BIND9 Pod store
+/// * `namespace` - The instance's namespace
+/// * `instance_name` - The instance's name (the pods' `app.kubernetes.io/instance` label)
+#[must_use]
+pub fn instance_pod_transports(
+    pods: &[Arc<Pod>],
+    namespace: &str,
+    instance_name: &str,
+) -> HashMap<String, bool> {
+    let mut transports: HashMap<String, (bool, bool)> = HashMap::new();
+    let instance_pods = pods
+        .iter()
+        .filter(|pod| pod.metadata.namespace.as_deref() == Some(namespace))
+        .filter(|pod| {
+            pod.metadata
+                .labels
+                .as_ref()
+                .and_then(|labels| labels.get(K8S_INSTANCE))
+                .is_some_and(|name| name == instance_name)
+        });
+    for pod in instance_pods {
+        let Some(ip) = pod
+            .status
+            .as_ref()
+            .and_then(|status| status.pod_ip.as_deref())
+            .filter(|ip| !ip.is_empty())
+        else {
+            continue;
+        };
+        let live = pod.metadata.deletion_timestamp.is_none();
+        let tls = pod_serves_bindcar_tls(pod);
+        match transports.get(ip) {
+            Some((known_live, _)) if *known_live && !live => {}
+            _ => {
+                transports.insert(ip.to_string(), (live, tls));
+            }
+        }
+    }
+    transports
+        .into_iter()
+        .map(|(ip, (_, tls))| (ip, tls))
+        .collect()
 }
 
 #[cfg(test)]

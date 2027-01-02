@@ -142,8 +142,17 @@ impl StoresBind9Ext for Stores {
         kube_client: Option<kube::Client>,
     ) -> crate::bind9::Bind9Manager {
         let tls = self.resolve_bindcar_tls(instance_name, instance_namespace);
+        // ADR-0034: reach each pod on the transport it serves, so turning TLS
+        // on or off does not cut the operator off from pods not yet rolled.
+        let transports = crate::peers::instance_pod_transports(
+            &self.bind9_pods.state(),
+            instance_namespace,
+            instance_name,
+        );
         let apply = |m: crate::bind9::Bind9Manager| {
-            let m = m.with_tls(tls.clone());
+            let m = m
+                .with_tls(tls.clone())
+                .with_pod_transports(transports.clone());
             match kube_client.clone() {
                 Some(c) => m.with_kube_client(c),
                 None => m,

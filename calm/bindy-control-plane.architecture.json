@@ -243,7 +243,7 @@
     },
     {
       "unique-id": "operator-manages-zones",
-      "description": "add / delete / notify zones (SA token, TokenReview), on every container-ready pod, including pods the zones-loaded gate holds out of Service (ADR-0017); keeps each zone's transfer peers in step with the pods: rewrites a primary's allow-transfer / also-notify, replaces a secondary zone whose primaries moved, records the peers in DNSZone status.transferPeers (ADR-0019); with bindcarConfig.tls, TLS 1.3 with hybrid X25519MLKEM768 key exchange, which bindcar's PQC-only listener requires (ADR-0004, ADR-0033, bindcar ADR-0003)",
+      "description": "add / delete / notify zones (SA token, TokenReview), on every container-ready pod, including pods the zones-loaded gate holds out of Service (ADR-0017); keeps each zone's transfer peers in step with the pods: rewrites a primary's allow-transfer / also-notify, replaces a secondary zone whose primaries moved, records the peers in DNSZone status.transferPeers (ADR-0019); with bindcarConfig.tls, TLS 1.3 with hybrid X25519MLKEM768 key exchange, which bindcar's PQC-only listener requires (ADR-0004, ADR-0033, bindcar ADR-0003); the scheme is chosen per pod from that pod's bindcar container spec, so a pod is reached on the transport it serves while TLS is turned on or off (ADR-0034)",
       "protocol": "HTTPS",
       "relationship-type": {
         "connects": {

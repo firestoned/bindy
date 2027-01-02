@@ -289,4 +289,104 @@ mod tests {
         assert_eq!(service_cluster_ip(&service(Some(""))), None);
         assert_eq!(service_cluster_ip(&service(None)), None);
     }
+
+    // ---------------------------------------------------------------------
+    // Per-pod bindcar transport (ADR-0034)
+    // ---------------------------------------------------------------------
+
+    use crate::constants::CONTAINER_NAME_BINDCAR;
+    use k8s_openapi::api::core::v1::{Container, EnvVar};
+
+    /// `pod` with its bindcar container, which serves TLS when `tls`.
+    fn with_bindcar(pod: &Arc<Pod>, tls: bool) -> Arc<Pod> {
+        let mut p = (**pod).clone();
+        let env = tls.then(|| {
+            vec![EnvVar {
+                name: BINDCAR_TLS_CERT_ENV.to_string(),
+                value: Some("/etc/bindcar/tls/tls.crt".to_string()),
+                ..Default::default()
+            }]
+        });
+        let spec = p.spec.get_or_insert_with(Default::default);
+        spec.containers = vec![
+            Container {
+                name: "bind9".to_string(),
+                ..Default::default()
+            },
+            Container {
+                name: CONTAINER_NAME_BINDCAR.to_string(),
+                env,
+                ..Default::default()
+            },
+        ];
+        Arc::new(p)
+    }
+
+    #[test]
+    fn a_bindcar_container_with_the_cert_env_serves_tls() {
+        let base = pod("p", "inst", Some("10.0.0.1"), true, false);
+        assert!(pod_serves_bindcar_tls(&with_bindcar(&base, true)));
+        assert!(!pod_serves_bindcar_tls(&with_bindcar(&base, false)));
+    }
+
+    #[test]
+    fn the_cert_env_on_another_container_is_not_tls() {
+        let mut p =
+            (*with_bindcar(&pod("p", "inst", Some("10.0.0.1"), true, false), false)).clone();
+        if let Some(spec) = p.spec.as_mut() {
+            spec.containers[0].env = Some(vec![EnvVar {
+                name: BINDCAR_TLS_CERT_ENV.to_string(),
+                value: Some("x".to_string()),
+                ..Default::default()
+            }]);
+        }
+        assert!(!pod_serves_bindcar_tls(&p));
+    }
+
+    #[test]
+    fn a_pod_without_a_spec_is_plaintext() {
+        let mut p = (*pod("p", "inst", Some("10.0.0.1"), false, false)).clone();
+        p.spec = None;
+        assert!(!pod_serves_bindcar_tls(&p));
+    }
+
+    #[test]
+    fn transports_cover_the_instance_pods_that_have_an_ip() {
+        let pods = vec![
+            with_bindcar(&pod("new", "inst", Some("10.0.0.1"), true, false), true),
+            with_bindcar(&pod("old", "inst", Some("10.0.0.2"), true, true), false),
+            with_bindcar(&pod("pending", "inst", None, true, false), true),
+            with_bindcar(&pod("other", "other", Some("10.0.0.3"), true, true), true),
+        ];
+
+        let transports = instance_pod_transports(&pods, NS, "inst");
+
+        assert_eq!(transports.len(), 2, "{transports:?}");
+        assert_eq!(transports.get("10.0.0.1"), Some(&true));
+        assert_eq!(transports.get("10.0.0.2"), Some(&false));
+    }
+
+    #[test]
+    fn transports_ignore_other_namespaces() {
+        let mut p = (*with_bindcar(&pod("p", "inst", Some("10.0.0.1"), true, true), true)).clone();
+        p.metadata.namespace = Some("elsewhere".to_string());
+
+        assert!(instance_pod_transports(&[Arc::new(p)], NS, "inst").is_empty());
+    }
+
+    #[test]
+    fn a_live_pod_decides_over_a_terminating_one_on_the_same_ip() {
+        let leaving = terminating(&with_bindcar(
+            &pod("old", "inst", Some("10.0.0.1"), true, true),
+            false,
+        ));
+        let live = with_bindcar(&pod("new", "inst", Some("10.0.0.1"), true, false), true);
+
+        for pods in [vec![leaving.clone(), live.clone()], vec![live, leaving]] {
+            assert_eq!(
+                instance_pod_transports(&pods, NS, "inst").get("10.0.0.1"),
+                Some(&true)
+            );
+        }
+    }
 }

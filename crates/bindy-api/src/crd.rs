@@ -4220,6 +4220,12 @@ pub struct BindcarTlsConfig {
     pub secret_name: Option<String>,
 
     /// CA bundle the operator verifies the sidecar certificate against.
+    ///
+    /// Read whether or not [`enabled`](Self::enabled) is true: the operator
+    /// reaches each pod on the transport that pod serves (ADR-0034), so pods
+    /// still serving TLS while it is being turned off are verified against
+    /// it. To turn TLS off, set `enabled: false` and keep this until every pod
+    /// has rolled, then remove the `tls` block.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ca_bundle: Option<CaBundleSource>,
 

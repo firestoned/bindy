@@ -4,6 +4,7 @@
 - **Date:** 2026-09-19
 - **Deciders:** Erick Bourgeois
 - **Amended:** 2026-12-29 by [ADR-0033](0033-aws-lc-rs-crypto-provider-for-hybrid-pq-key-exchange.md) (the client's crypto provider is aws-lc-rs and its first key share is hybrid `X25519MLKEM768`, which bindcar's PQC-only listener requires)
+- **Amended:** 2027-01-02 by [ADR-0034](0034-per-pod-bindcar-transport.md) (the scheme is chosen per target pod from its bindcar container spec, not from the instance's `tls.enabled`; the CA bundle is read whether or not TLS is enabled)
 
 ## Implementation status
 
