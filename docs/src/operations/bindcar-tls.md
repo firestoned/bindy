@@ -20,11 +20,17 @@ cert-manager, checking it, and turning it off again.
   ([Common Issues](common-issues.md#pod-never-becomes-ready-with-bindcar-tls-nokxgroupsincommon)).
   Distributions that build their own kubelet (k0s, k3s) follow the same rule
   through the Go version they use; `go version` on the kubelet binary tells you.
-- **bindy 0.9.1 or later** to enable TLS on a cluster that is already running.
-  Older operators patched the sidecar's TLS environment and pod volume but not
-  its volume mount or readiness probe, so bindcar exited with
-  `failed to read TLS certificate ... No such file or directory` and the
-  rollout stalled. Clusters created with TLS already on were not affected.
+- **bindy 0.9.2 or later** to turn TLS on or off on a cluster that is already
+  running. Clusters created with TLS already on are not affected by either
+  earlier problem:
+  - 0.9.0 and older patched the sidecar's TLS environment and pod volume but
+    not its volume mount or readiness probe, so bindcar exited with
+    `failed to read TLS certificate ... No such file or directory` and the
+    rollout stalled.
+  - 0.9.1 spoke HTTPS to every pod as soon as `tls` was set, including pods not
+    yet rolled. The first new pod's zones-loaded gate needs a write to an
+    instance that has not rolled, so the rollout stopped at that pod for good
+    (any cluster with a secondary).
 - **cert-manager** (any supported release) or another way to write a
   `kubernetes.io/tls` Secret and keep it renewed.
 
@@ -157,11 +163,15 @@ What happens next:
   so DNS answers continue throughout.
 - The sidecar gains `BIND_TLS_CERT` and `BIND_TLS_KEY`, the key pair mounted
   read-only at `/etc/bindcar/tls`, and an HTTPS readiness probe.
-- **The operator switches to HTTPS at once** for every instance of the
-  cluster, while instances later in the queue still serve plaintext. Until
-  each one has rolled, zone and record writes to it fail and are retried
-  (`Failed to check if zone ... exists on endpoint`). Queries are not
-  affected. Plan the change for a quiet period for DNS edits.
+- **The operator reaches each pod on the transport that pod serves**
+  ([ADR-0034](https://github.com/firestoned/bindy/blob/main/docs/adr/0034-per-pod-bindcar-transport.md)):
+  HTTPS to pods started with TLS, plain HTTP to pods that have not rolled yet.
+  It reads this from the pod's own bindcar container spec, never from whether
+  a connection succeeds, so a failed handshake cannot downgrade a call. Zone
+  and record writes keep working throughout. Each plaintext call made while
+  `tls.enabled` is true logs a warning
+  (`bindcarConfig.tls is enabled but this pod still serves plaintext`); they
+  stop when the last pod has rolled.
 
 ## 3. Check it
 
@@ -215,14 +225,36 @@ fails the handshake, and bindcar logs `NoKxGroupsInCommon`.
 
 ## Turning TLS off
 
-Remove the `tls` block. The pods roll again, one instance at a time, back to
-plaintext, and the operator switches back to HTTP at once with the same
-short window of retried writes.
+Two steps, because pods that have not rolled back yet still serve TLS and the
+operator verifies them against `caBundle`:
 
-```sh
-kubectl -n bindy-system patch bind9cluster <cluster> --type=json \
-  -p '[{"op":"remove","path":"/spec/global/bindcarConfig/tls"}]'
-```
+1. Set `enabled: false` and keep the rest of the block (`caBundle`, and
+   `serverName` if you set it). The pods roll back to plaintext, one instance
+   at a time, and the operator keeps reaching each one on the transport it
+   serves.
+
+   ```sh
+   kubectl -n bindy-system patch bind9cluster <cluster> --type=merge \
+     -p '{"spec":{"global":{"bindcarConfig":{"tls":{"enabled":false}}}}}'
+   ```
+
+2. Once every pod has rolled (no `BIND_TLS_CERT` left on any sidecar), remove
+   the block. This changes nothing on the pods.
+
+   ```sh
+   kubectl -n bindy-system get pods -l app=bind9 \
+     -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[?(@.name=="api")].env[?(@.name=="BIND_TLS_CERT")].value}{"\n"}{end}'
+   kubectl -n bindy-system patch bind9cluster <cluster> --type=json \
+     -p '[{"op":"remove","path":"/spec/global/bindcarConfig/tls"}]'
+   ```
+
+Removing the block in one step leaves the operator with no CA for the pods
+still serving TLS, and the rollout stops at the first pod that needs one of
+them (`bindcar at ... serves TLS; keep bindcarConfig.tls.caBundle`). Put the
+block back with `enabled: false` and it continues.
+
+To back out of a rollout that is turning TLS **on**, use the same first step:
+`enabled: false` with the block kept.
 
 The cert-manager objects can stay; they are inert without the `tls` block.
 
@@ -231,7 +263,9 @@ The cert-manager objects can stay; they are inert without the `tls` block.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Pod `0/2` or `1/2`, sidecar logs `NoKxGroupsInCommon` from the node address | The kubelet predates Kubernetes 1.33 | Upgrade the nodes ([Common Issues](common-issues.md#pod-never-becomes-ready-with-bindcar-tls-nokxgroupsincommon)) |
-| Sidecar exits: `failed to read TLS certificate from /etc/bindcar/tls/tls.crt: No such file or directory` | TLS enabled on a running cluster with bindy 0.9.0 or older | Remove the `tls` block, upgrade bindy, enable again ([Common Issues](common-issues.md#sidecar-exits-after-enabling-tls-failed-to-read-tls-certificate)) |
+| Sidecar exits: `failed to read TLS certificate from /etc/bindcar/tls/tls.crt: No such file or directory` | TLS enabled on a running cluster with bindy 0.9.0 or older | Set `enabled: false`, upgrade bindy, enable again ([Common Issues](common-issues.md#sidecar-exits-after-enabling-tls-failed-to-read-tls-certificate)) |
+| First new pod `2/2` but its readiness gate stays `0/1`; operator: `the primaries could not be told to allow this pod`, `Failed to get zone status` on `https://` | TLS turned on or off on a running cluster with bindy 0.9.1 | Set `enabled: false` (keep the block), upgrade to 0.9.2, then turn TLS on again ([Common Issues](common-issues.md#rollout-stops-at-the-first-pod-after-turning-bindcar-tls-on-or-off)) |
+| Operator: `bindcar at ... serves TLS; keep bindcarConfig.tls.caBundle` | The `tls` block was removed while pods still serve TLS | Put the block back with `enabled: false`; remove it once every pod has rolled |
 | Operator: `CA bundle Secret ... has no key "ca.crt"` | Wrong `caBundle` key, or an issuer that writes no `ca.crt` | Point `caBundle` at a key holding the PEM CA |
 | Operator: certificate verification errors | The sidecar certificate is not from the CA in `caBundle` | Reissue from the dedicated CA, or fix `caBundle` |
 | Operator: `bindcarConfig.tls.enabled is true but no caBundle is configured` | `caBundle` missing | The operator refuses plaintext fallback by design; add `caBundle` |

@@ -2,12 +2,36 @@
 
 This document collects the breaking-change migrations for Bindy, newest first.
 
-## Enabling bindcar TLS on a running cluster (bindy 0.9.1)
+## bindcar TLS on and off on a running cluster (bindy 0.9.2)
 
 No CRD, RBAC or admission change.
 
-- **Turning `bindcarConfig.tls` on for an existing cluster now works.** Up to
-  0.9.0 the operator's Deployment patch carried the sidecar's TLS environment
+- **The operator chooses HTTP or HTTPS per pod**
+  ([ADR-0034](https://github.com/firestoned/bindy/blob/main/docs/adr/0034-per-pod-bindcar-transport.md)),
+  from that pod's bindcar container spec, instead of one scheme per instance
+  from `tls.enabled`. In 0.9.1, setting `tls` on a running cluster made the
+  operator speak HTTPS to pods not yet rolled; the first new pod's
+  zones-loaded gate needs a write to one of them, so the rollout stopped at
+  that pod for good (any cluster with a secondary). Turning TLS on and off on
+  a running cluster now completes, and zone writes keep working during the
+  roll.
+- **Turning TLS off is two steps:** set `enabled: false` and keep `caBundle`
+  until every pod has rolled, then remove the block. The operator reads
+  `caBundle` whether or not TLS is enabled, to verify pods still serving TLS.
+  See [Enabling bindcar TLS](bindcar-tls.md#turning-tls-off).
+- **A rollout stuck on 0.9.1:** set `enabled: false` with the block kept (the
+  stuck pod goes away), upgrade to 0.9.2, then turn TLS on again.
+- **New warning while pods roll:** `bindcarConfig.tls is enabled but this pod
+  still serves plaintext (it has not rolled yet)`, once per call to a pod that
+  has not rolled. It stops when the roll is done.
+
+## bindcar sidecar wiring when TLS is enabled on a running cluster (bindy 0.9.1)
+
+No CRD, RBAC or admission change.
+
+- **The sidecar is now wired for TLS when `tls` is added to an existing
+  cluster.** The rollout itself still stopped at the first pod in 0.9.1; use
+  0.9.2 or later (section above). Up to 0.9.0 the operator's Deployment patch carried the sidecar's TLS environment
   and pod volume but not its volume mount, container ports or readiness
   probe. bindcar then exited with `failed to read TLS certificate ... No such
   file or directory` and the rollout stalled (the old pod kept serving). A
@@ -19,8 +43,8 @@ No CRD, RBAC or admission change.
   template change (any `bindcarConfig` edit, for example) brings it to the
   current values. Upgrading the operator alone rolls nothing.
 - **If TLS is stuck half-enabled on 0.9.0**, remove the `tls` block first
-  (the pods return to their previous template), upgrade bindy, then enable
-  TLS again.
+  (the pods return to their previous template), upgrade bindy to 0.9.2 or
+  later, then enable TLS again.
 
 ## Migrating to bindcar 0.10.0
 

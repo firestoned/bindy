@@ -747,8 +747,33 @@ the pod volume onto existing Deployments, but not the volume mount or the
 HTTPS readiness probe.
 
 **Solution:** remove the `tls` block (the Deployment returns to its previous
-template and the stuck pod goes away), upgrade bindy to 0.9.1 or later, then
+template and the stuck pod goes away), upgrade bindy to 0.9.2 or later, then
 enable TLS again as described in [Enabling bindcar TLS](bindcar-tls.md).
+
+### Rollout stops at the first pod after turning bindcar TLS on or off
+
+**Symptom:** after setting `bindcarConfig.tls` on a running cluster (or
+removing it), the first instance to roll (usually a secondary) gets a new
+pod whose containers are `2/2` but whose readiness gate stays `0/1`. The old
+pod keeps serving, nothing else rolls, and the operator logs, over and over:
+`Zones-loaded gate: pod ... cannot be admitted, zone ... is not loaded on it:
+the primaries could not be told to allow this pod` and
+`Failed to get zone status` against `https://<pod-ip>:8080` (or `http://`
+when turning TLS off).
+
+**Cause:** bindy 0.9.1 and older used one scheme for every pod of an
+instance, from `tls.enabled`. The new pod can only be admitted after a write
+to an instance that has not rolled yet, which still serves the old
+transport, so the write can never succeed.
+
+**Solution:** set `enabled: false` and keep the rest of the `tls` block (the
+stuck pod goes away), upgrade bindy to 0.9.2 or later, then turn TLS on again
+([Enabling bindcar TLS](bindcar-tls.md)). From 0.9.2 the operator reaches each
+pod on the transport it serves
+([ADR-0034](https://github.com/firestoned/bindy/blob/main/docs/adr/0034-per-pod-bindcar-transport.md)).
+On 0.9.2, the same symptom with `bindcar at ... serves TLS; keep
+bindcarConfig.tls.caBundle` means the block was removed while pods still
+serve TLS: put it back with `enabled: false`.
 
 ### Pod never becomes Ready with bindcar TLS: "NoKxGroupsInCommon"
 

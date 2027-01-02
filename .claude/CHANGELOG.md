@@ -1,3 +1,34 @@
+## [2027-01-02 03:00] - Fix: choose the bindcar transport per pod (ADR-0034)
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `docs/adr/0034-per-pod-bindcar-transport.md` (new, Accepted): the operator reaches each BIND9 pod's bindcar over HTTPS exactly when that pod's bindcar container sets `BIND_TLS_CERT`; unknown pods follow `tls.enabled`; an explicit scheme is kept; no fallback; `caBundle` read whether or not TLS is enabled; a plaintext call while TLS is enabled logs a warning. `docs/adr/0004-bindcar-tls-transport.md`: amended by ADR-0034.
+- `calm/bindy-control-plane.architecture.json`, `docs/src/architecture/calm-control-plane.md`: the operator-to-bindcar relationship names the per-pod scheme (ADR-0034).
+- `crates/bindy-bind9/src/peers.rs`: `BINDCAR_TLS_CERT_ENV`, `pod_serves_bindcar_tls` (from the pod's bindcar container env) and `instance_pod_transports` (pod IP to TLS for an instance's pods; a live pod wins over a terminating one on the same IP).
+- `crates/bindy-bind9/src/bind9/mod.rs`: `Bind9Manager::with_pod_transports`, `endpoint_uses_tls` (explicit scheme, then the pod, then the spec; IPv6 endpoints matched), `resolve_client_for` (plaintext client for plaintext pods, CA-pinned client for TLS pods from the spec's `caBundle` whatever `enabled` says, an error naming the fix when there is none); every bindcar call uses them. `resolve_client` keeps its spec-only behaviour.
+- `crates/bindy-bind9/src/context.rs`: managers built from the stores carry the instance's pod transports from the BIND9 pod cache (no API call).
+- `crates/bindy-bind9/src/bind9_resources/sidecar.rs`: renders `BIND_TLS_CERT` from the shared constant.
+- `crates/bindy-api/src/crd.rs`, `deploy/operator/crds/{bind9clusters,bind9instances,clusterbind9providers}.crd.yaml`: `tls.caBundle` description says it is read while `enabled` is false and how to turn TLS off (description only; no schema change).
+- Tests: `peers_tests.rs` (6), `bind9/mod_tests.rs` `per_pod_transport_tests` (8), `context_tests.rs` (1), written first and failing to compile before the change.
+- `tests/tls_transport_test.sh`: assertion 6 creates a primary-plus-secondary cluster without TLS, turns TLS on, then `enabled: false`, then removes the block; each roll must finish with both pods admitted and a record change must reach both servers. `.github/workflows/e2e.yaml`: `peers.rs` and `context.rs` trigger the suite.
+- `docs/src/operations/bindcar-tls.md`: prerequisites (0.9.2; what 0.9.0 and 0.9.1 got wrong), per-pod behaviour during the roll replaces the write window, two-step turn-off, troubleshooting rows. `docs/src/operations/migration-guide.md`: new 0.9.2 section; the 0.9.1 section no longer says enabling TLS on a running cluster works. `docs/src/operations/common-issues.md`: "Rollout stops at the first pod after turning bindcar TLS on or off".
+- `docs/src/security/threat-model.md`: v1.36, full pass for ADR-0034 (new M-83; Boundary 2 and 4, I1, D6 and the controls summary updated).
+
+### Why
+Enabling `bindcarConfig.tls` on a running cluster with bindy 0.9.1 deadlocked: the operator spoke HTTPS to every pod from the spec, the first rolled pod (a secondary) could be admitted only after a write to the primaries, which had not rolled and served plaintext, so the gate never opened and the staggered roll stopped (rolled back, no DNS impact). Turning TLS off had the mirror-image problem. The e2e suite only created clusters with TLS on.
+
+### Verification
+- slate: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cargo test --workspace --all-features` 2347 passed, 0 failed.
+- `make calm-validate` ok; `make calm-docs` regenerated; `make docs` ok.
+- kind on slate with a locally built operator image (not pushed): `make e2e-tls` PASS, including assertion 6 (TLS on: both instances rolled and admitted, record change served by primary and secondary; `enabled: false`: same; block removed: same); `make e2e-regression` PASS (67 checks); `make e2e-chaos` PASS (operator, primary, secondary and all-pod kills).
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout (operator image; BIND9 pods roll only on their next template change)
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2027-01-01 23:30] - Release prep v0.9.1: dependency updates, Chainguard digests, VEX and deny.toml review
 
 **Author:** Erick Bourgeois
