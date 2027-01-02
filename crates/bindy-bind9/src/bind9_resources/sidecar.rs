@@ -267,7 +267,10 @@ pub(crate) fn build_api_sidecar_container(
         .filter(|t| t.is_enabled());
 
     if tls.is_some() {
-        env_vars.push(env("BIND_TLS_CERT", format!("{BINDCAR_TLS_PATH}/tls.crt")));
+        env_vars.push(env(
+            crate::peers::BINDCAR_TLS_CERT_ENV,
+            format!("{BINDCAR_TLS_PATH}/tls.crt"),
+        ));
         env_vars.push(env("BIND_TLS_KEY", format!("{BINDCAR_TLS_PATH}/tls.key")));
     }
     if let Some(interval) = tls.and_then(|t| t.reload_interval_seconds) {

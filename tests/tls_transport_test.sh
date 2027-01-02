@@ -30,6 +30,11 @@
 #      REFUSED, not quietly downgraded. ADR-0004 rests on there being no
 #      insecureSkipVerify escape hatch, and a fallback to plaintext would make
 #      every assertion above cosmetic.
+#   6. TLS turned on, then off, on a RUNNING cluster with a primary and a
+#      secondary (ADR-0034). The secondary rolls first and its zones-loaded
+#      gate needs a write to the primary, which has not rolled yet: with one
+#      scheme per instance that deadlocked (seen 2027-01-02). Each direction
+#      must finish its roll, and a record change must reach both servers.
 #
 # cert-manager is installed from its static release manifest, not Helm, and the
 # version is resolved from the latest GitHub release at run time so the gate
@@ -53,6 +58,12 @@ CLUSTER_NAME="${CLUSTER_NAME:=bindy-tls}"
 NAMESPACE="${NAMESPACE:=bindy-system}"
 DNS_CLUSTER="${DNS_CLUSTER:=tlsdemo}"
 ZONE_NAME="${ZONE_NAME:=tls.test}"
+# Assertion 6: a cluster created without TLS, switched on and off while running.
+ROLL_CLUSTER="${ROLL_CLUSTER:=tlsroll}"
+ROLL_ZONE="${ROLL_ZONE:=roll.test}"
+# A roll is one instance at a time, each new pod held out until its zone is
+# loaded (ADR-0017, ADR-0018); generous for a loaded CI runner.
+ROLL_TIMEOUT_SECS=600
 KEEP_CLUSTER="${KEEP_CLUSTER:=}"
 
 # The Secret cert-manager issues into, and the CA the operator is pinned to.
@@ -109,7 +120,7 @@ cleanup() {
   fi
   # Managed Bind9Instances carry finalizers; leaving them mid-deletion makes an
   # immediately-following run race its own leftovers.
-  ${KUBECTL} delete bind9cluster "${DNS_CLUSTER}" -n "${NAMESPACE}" \
+  ${KUBECTL} delete bind9cluster "${DNS_CLUSTER}" "${ROLL_CLUSTER}" -n "${NAMESPACE}" \
     --ignore-not-found --timeout=120s >/dev/null 2>&1 || true
   if [ "${SKIP_DEPLOY}" = false ] && [ -z "${KEEP_CLUSTER}" ]; then
     kind delete cluster --name "${CLUSTER_NAME}" >/dev/null 2>&1 || true
@@ -582,9 +593,188 @@ else
   pass "half-configured instance rejected at admission"
 fi
 
+# ==========================================================================
+# Assertion 6: TLS on and off on a running cluster (ADR-0034)
+# ==========================================================================
+
+ROLL_INSTANCES=("${ROLL_CLUSTER}-primary-0" "${ROLL_CLUSTER}-secondary-0")
+
+# The running, non-terminating pod of an instance (kubectl's JSONPath has no
+# negation, so terminating pods are dropped here: they print a second field).
+roll_pod() {
+  ${KUBECTL} get pods -n "${NAMESPACE}" -l "app.kubernetes.io/instance=$1" \
+    --field-selector=status.phase=Running \
+    -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.deletionTimestamp}{"\n"}{end}' \
+    2>/dev/null | awk 'NF == 1 { print $1; exit }' || true
+}
+
+# True when the instance has exactly one pod, Ready (readiness includes the
+# zones-loaded gate), serving the wanted transport.
+instance_settled() {
+  local instance=$1 want_tls=$2 pods tls
+  pods="$(${KUBECTL} get pods -n "${NAMESPACE}" -l "app.kubernetes.io/instance=${instance}" \
+    -o jsonpath='{range .items[*]}{.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null)"
+  [ "$(grep -c . <<<"${pods}")" -eq 1 ] || return 1
+  grep -q ' True$' <<<"${pods}" || return 1
+  tls="$(${KUBECTL} get pod "${pods%% *}" -n "${NAMESPACE}" \
+    -o jsonpath='{range .spec.containers[?(@.name=="api")].env[*]}{.name}{"\n"}{end}' \
+    | grep -c '^BIND_TLS_CERT$' || true)"
+  if [ "${want_tls}" = true ]; then
+    [ "${tls}" -eq 1 ]
+  else
+    [ "${tls}" -eq 0 ]
+  fi
+}
+
+# Wait until both instances have rolled to the wanted transport.
+wait_rolled() {
+  local want_tls=$1 label=$2 deadline inst done_all
+  deadline=$(( $(date +%s) + ROLL_TIMEOUT_SECS ))
+  while [ "$(date +%s)" -lt "${deadline}" ]; do
+    done_all=true
+    for inst in "${ROLL_INSTANCES[@]}"; do
+      instance_settled "${inst}" "${want_tls}" || done_all=false
+    done
+    if [ "${done_all}" = true ]; then
+      pass "${label}: both instances rolled and admitted"
+      return 0
+    fi
+    sleep 5
+  done
+  ${KUBECTL} get pods -n "${NAMESPACE}" -o wide | grep "${ROLL_CLUSTER}" || true
+  fail "${label}: the roll did not finish in ${ROLL_TIMEOUT_SECS}s (ADR-0034 deadlock?)"
+}
+
+# Wait until both instances' BIND9 answer `www.ROLL_ZONE A` with the address.
+wait_served() {
+  local want=$1 label=$2 inst pod ok
+  for _ in $(seq 1 60); do
+    ok=true
+    for inst in "${ROLL_INSTANCES[@]}"; do
+      pod="$(roll_pod "${inst}")"
+      if [ -z "${pod}" ] || ! ${KUBECTL} exec -n "${NAMESPACE}" "${pod}" -c bind9 -- \
+          dig @127.0.0.1 -p 5353 +short A "www.${ROLL_ZONE}." 2>/dev/null | grep -qx "${want}"; then
+        ok=false
+      fi
+    done
+    if [ "${ok}" = true ]; then
+      pass "${label}: primary and secondary serve ${want}"
+      return 0
+    fi
+    sleep 5
+  done
+  fail "${label}: ${want} never reached both servers (zone writes are failing)"
+}
+
+set_record() {
+  ${KUBECTL} patch arecord roll-a -n "${NAMESPACE}" --type=merge \
+    -p "{\"spec\":{\"ipv4Addresses\":[\"$1\"]}}" >/dev/null
+}
+
+step "Creating ${ROLL_CLUSTER} (primary + secondary) WITHOUT TLS"
+${KUBECTL} apply -f - >/dev/null <<ROLLEOF
+apiVersion: bindy.firestoned.io/v1beta1
+kind: Bind9Cluster
+metadata:
+  name: ${ROLL_CLUSTER}
+  namespace: ${NAMESPACE}
+spec:
+  version: "9.18"
+  primary:
+    replicas: 1
+  secondary:
+    replicas: 1
+  global:
+    recursion: false
+    allowQuery:
+      - "0.0.0.0/0"
+    bindcarConfig:
+      imagePullPolicy: IfNotPresent
+      logLevel: debug
+---
+apiVersion: bindy.firestoned.io/v1beta1
+kind: DNSZone
+metadata:
+  name: roll-zone
+  namespace: ${NAMESPACE}
+spec:
+  zoneName: ${ROLL_ZONE}
+  clusterRef: ${ROLL_CLUSTER}
+  bind9InstancesFrom:
+    - selector:
+        matchLabels:
+          bindy.firestoned.io/cluster: ${ROLL_CLUSTER}
+  recordsFrom:
+    - selector:
+        matchLabels:
+          bindy.firestoned.io/zone: ${ROLL_ZONE}
+  nameServerIps:
+    ns1.${ROLL_ZONE}.: 192.0.2.53
+  soaRecord:
+    primaryNs: ns1.${ROLL_ZONE}.
+    adminEmail: admin.${ROLL_ZONE}.
+    serial: 2027010201
+    refresh: 3600
+    retry: 600
+    expire: 604800
+    negativeTtl: 86400
+  ttl: 3600
+---
+apiVersion: bindy.firestoned.io/v1beta1
+kind: ARecord
+metadata:
+  name: roll-a
+  namespace: ${NAMESPACE}
+  labels:
+    bindy.firestoned.io/zone: ${ROLL_ZONE}
+spec:
+  name: www
+  ipv4Addresses:
+    - "192.0.2.20"
+  ttl: 60
+ROLLEOF
+
+for _ in $(seq 1 60); do
+  [ -n "$(roll_pod "${ROLL_CLUSTER}-secondary-0")" ] && break
+  sleep 5
+done
+wait_rolled false "plaintext start"
+wait_served 192.0.2.20 "plaintext start"
+
+step "Turning TLS ON while ${ROLL_CLUSTER} runs"
+${KUBECTL} patch bind9cluster "${ROLL_CLUSTER}" -n "${NAMESPACE}" --type=merge -p \
+  "{\"spec\":{\"global\":{\"bindcarConfig\":{\"tls\":{\"enabled\":true,\"secretName\":\"${TLS_SECRET}\",\"caBundle\":{\"secretRef\":{\"name\":\"${CA_SECRET}\",\"key\":\"ca.crt\"}}}}}}}" \
+  >/dev/null
+wait_rolled true "TLS on"
+set_record 192.0.2.21
+wait_served 192.0.2.21 "TLS on"
+# The operator logs at debug here, so read the whole log: a tail can miss the
+# roll's first minutes.
+if ${KUBECTL} logs -n "${NAMESPACE}" -l app=bindy --tail=-1 2>/dev/null \
+   | grep -q "still serves plaintext"; then
+  pass "operator reached the unrolled pod over http during the roll (ADR-0034)"
+else
+  warn "no per-pod plaintext warning logged (the roll may have raced the first write)"
+fi
+
+step "Turning TLS OFF (enabled: false, CA kept) while ${ROLL_CLUSTER} runs"
+${KUBECTL} patch bind9cluster "${ROLL_CLUSTER}" -n "${NAMESPACE}" --type=merge \
+  -p '{"spec":{"global":{"bindcarConfig":{"tls":{"enabled":false}}}}}' >/dev/null
+wait_rolled false "TLS off"
+set_record 192.0.2.22
+wait_served 192.0.2.22 "TLS off"
+
+step "Removing the tls block once every pod serves plaintext"
+${KUBECTL} patch bind9cluster "${ROLL_CLUSTER}" -n "${NAMESPACE}" --type=json \
+  -p '[{"op":"remove","path":"/spec/global/bindcarConfig/tls"}]' >/dev/null
+set_record 192.0.2.23
+wait_served 192.0.2.23 "tls block removed"
+wait_rolled false "tls block removed"
+
 echo
 echo -e "${GREEN}✅ P2-4 verified end to end${NC}"
 echo "  cert-manager:  ${CM_VERSION}"
 echo "  certificate:   ${TLS_SECRET} (CA: ${CA_SECRET})"
 echo "  sidecar:       TLS only, plaintext refused"
 echo "  operator:      zone pushed over a CA-verified HTTPS connection"
+echo "  running:       TLS turned on and off on ${ROLL_CLUSTER} (primary + secondary), writes kept working"

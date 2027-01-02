@@ -87,6 +87,10 @@ on:
       # handshake, so changes to the client or its CRD surface must run the gate.
       - 'crates/bindy-bind9/src/bind9/tls_client.rs'
       - 'crates/bindy-bind9/src/bind9/mod.rs'
+      # Per-pod scheme selection (ADR-0034): which pods the manager reaches over
+      # TLS comes from the pod cache, wired here.
+      - 'crates/bindy-bind9/src/peers.rs'
+      - 'crates/bindy-bind9/src/context.rs'
       - 'tests/tls_transport_test.sh'
       # Watch wiring, shutdown and startup recovery (ADR-0009) are only
       # observable against a real API server: which events reach which

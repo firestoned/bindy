@@ -238,6 +238,18 @@ pub struct Bind9Manager {
     /// bundle is an API call and the manager is created synchronously per
     /// reconcile.
     tls_client: Arc<tokio::sync::RwLock<Option<Arc<HttpClient>>>>,
+    /// How each of the instance's pods serves bindcar: pod IP to `true` for
+    /// TLS (ADR-0034). Empty for a manager built without the pod cache, which
+    /// then uses [`Self::tls`] for every endpoint.
+    pod_transports: Arc<HashMap<String, bool>>,
+}
+
+/// The host of a `<ip>:<port>` or `[<ipv6>]:<port>` endpoint, as a pod IP.
+fn endpoint_host(server: &str) -> &str {
+    if let Some(rest) = server.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or(rest);
+    }
+    server.rsplit_once(':').map_or(server, |(host, _)| host)
 }
 
 impl Bind9Manager {
@@ -312,6 +324,7 @@ impl Bind9Manager {
             tls: None,
             kube_client: None,
             tls_client: Arc::new(tokio::sync::RwLock::new(None)),
+            pod_transports: Arc::new(HashMap::new()),
         }
     }
 
@@ -387,20 +400,59 @@ impl Bind9Manager {
         self
     }
 
-    /// Whether this instance's sidecar is reached over TLS.
+    /// Attach how each of the instance's pods serves bindcar (ADR-0034).
+    ///
+    /// # Arguments
+    /// * `transports` - Pod IP to `true` when that pod's bindcar serves TLS,
+    ///   as built by [`crate::peers::instance_pod_transports`]
+    #[must_use]
+    pub fn with_pod_transports(mut self, transports: HashMap<String, bool>) -> Self {
+        self.pod_transports = Arc::new(transports);
+        self
+    }
+
+    /// Whether the instance's spec turns sidecar TLS on.
+    ///
+    /// New pods are rendered to serve TLS when this is true. Running pods are
+    /// reached on the transport each one serves: see
+    /// [`Self::endpoint_uses_tls`].
     #[must_use]
     pub fn tls_enabled(&self) -> bool {
         self.tls.as_ref().is_some_and(|t| t.is_enabled())
     }
 
-    /// Qualify a bare `host:port` endpoint with the scheme in use.
+    /// Whether a call to `server` uses TLS (ADR-0034).
     ///
-    /// Call sites build endpoints as `<pod-ip>:<port>`, so this is what moves
-    /// the operator onto HTTPS. An endpoint that already carries a scheme is
-    /// returned unchanged.
+    /// An explicit `http://` or `https://` decides. Otherwise the pod at the
+    /// endpoint's IP decides, when the pod cache knows it: TLS exactly when
+    /// that pod's bindcar container serves TLS. An endpoint the cache does
+    /// not know follows the instance's `tls.enabled`. Never decided by whether
+    /// a connection succeeds, so a failed handshake cannot downgrade a call.
+    ///
+    /// # Arguments
+    /// * `server` - `<ip>:<port>`, `[<ipv6>]:<port>`, or a URL with a scheme
+    #[must_use]
+    pub fn endpoint_uses_tls(&self, server: &str) -> bool {
+        if server.starts_with("https://") {
+            return true;
+        }
+        if server.starts_with("http://") {
+            return false;
+        }
+        self.pod_transports
+            .get(endpoint_host(server))
+            .copied()
+            .unwrap_or_else(|| self.tls_enabled())
+    }
+
+    /// Qualify a bare `host:port` endpoint with the scheme it is reached on.
+    ///
+    /// Call sites build endpoints as `<pod-ip>:<port>`; the scheme comes from
+    /// [`Self::endpoint_uses_tls`]. An endpoint that already carries a scheme
+    /// is returned unchanged.
     #[must_use]
     pub fn qualify_server(&self, server: &str) -> String {
-        zone_ops::build_api_url_with_scheme(server, self.tls_enabled())
+        zone_ops::build_api_url_with_scheme(server, self.endpoint_uses_tls(server))
     }
 
     /// The HTTP client to use for this instance.
@@ -418,8 +470,57 @@ impl Bind9Manager {
     /// error. Doing so would send the ServiceAccount token in the clear on a
     /// deployment whose operator believes TLS is on.
     pub async fn resolve_client(&self) -> Result<Arc<HttpClient>> {
-        let Some(tls) = self.tls.as_ref().filter(|t| t.is_enabled()) else {
+        if !self.tls_enabled() {
             return self.plain_client().map(Arc::clone);
+        }
+        self.tls_client().await
+    }
+
+    /// The HTTP client for a call to `server` (ADR-0034).
+    ///
+    /// The plaintext client when [`Self::endpoint_uses_tls`] says the endpoint
+    /// serves plaintext; otherwise the CA-pinned client, built from the spec's
+    /// `caBundle` whether `tls.enabled` is true or false, so pods that still
+    /// serve TLS stay reachable while TLS is being turned off.
+    ///
+    /// A plaintext call while the spec turns TLS on happens only while pods
+    /// roll, and is logged as a warning.
+    ///
+    /// # Arguments
+    /// * `server` - The endpoint the call goes to
+    ///
+    /// # Errors
+    /// As [`Self::resolve_client`]; in addition, an endpoint that serves TLS
+    /// while the spec has no `tls.caBundle` fails, naming the fix. It is never
+    /// reached over plaintext instead.
+    pub async fn resolve_client_for(&self, server: &str) -> Result<Arc<HttpClient>> {
+        if self.endpoint_uses_tls(server) {
+            return self.tls_client().await.with_context(|| {
+                format!(
+                    "bindcar at {server} serves TLS; keep bindcarConfig.tls.caBundle \
+                     (set enabled: false rather than removing the tls block) until \
+                     every pod has rolled"
+                )
+            });
+        }
+        if self.tls_enabled() {
+            warn!(
+                endpoint = server,
+                "bindcarConfig.tls is enabled but this pod still serves plaintext \
+                 (it has not rolled yet); reaching it over http (ADR-0034)"
+            );
+        }
+        self.plain_client().map(Arc::clone)
+    }
+
+    /// The CA-pinned client from the spec's `tls.caBundle`, built on first use
+    /// and cached. Does not look at `tls.enabled`.
+    async fn tls_client(&self) -> Result<Arc<HttpClient>> {
+        let Some(tls) = self.tls.as_ref() else {
+            return Err(anyhow::anyhow!(
+                "bindcar serves TLS but bindcarConfig.tls is not set, so there is no caBundle \
+                 to verify it against"
+            ));
         };
 
         if let Some(cached) = self.tls_client.read().await.as_ref() {
@@ -671,7 +772,7 @@ impl Bind9Manager {
     ///
     /// Returns an error if the HTTP request fails or the zone transfer cannot be initiated.
     pub async fn retransfer_zone(&self, zone_name: &str, server: &str) -> Result<()> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::retransfer_zone(&client, self.get_token().as_deref(), zone_name, server).await
     }
@@ -682,7 +783,7 @@ impl Bind9Manager {
     ///
     /// Returns an error if the HTTP request fails or the zone status cannot be retrieved.
     pub async fn zone_status(&self, zone_name: &str, server: &str) -> Result<String> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::zone_status(&client, self.get_token().as_deref(), zone_name, server).await
     }
@@ -701,7 +802,7 @@ impl Bind9Manager {
     /// - The server returns a 5xx error
     /// - Any other non-404 error occurs
     pub async fn zone_exists(&self, zone_name: &str, server: &str) -> Result<bool> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::zone_exists(&client, self.get_token().as_deref(), zone_name, server).await
     }
@@ -719,7 +820,7 @@ impl Bind9Manager {
         zone_name: &str,
         server: &str,
     ) -> Result<zone_ops::ZonePresence> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let dns_server = zone_ops::dns_query_endpoint(server);
         let server = &self.qualify_server(server);
         zone_ops::zone_presence(
@@ -745,7 +846,7 @@ impl Bind9Manager {
         allow_transfer: &[String],
         also_notify: &[String],
     ) -> Result<zone_ops::PeerUpdate> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::update_primary_transfer_peers(
             &client,
@@ -771,7 +872,7 @@ impl Bind9Manager {
         key_data: &RndcKeyData,
         primary_ips: &[String],
     ) -> Result<()> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::replace_secondary_zone(
             &client,
@@ -827,7 +928,7 @@ impl Bind9Manager {
         dnssec_policy: Option<&str>,
     ) -> Result<bool> {
         let token = self.get_token();
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::add_zones(
             &client,
@@ -859,7 +960,7 @@ impl Bind9Manager {
     /// Returns an error if the zone is present and cannot be deleted within
     /// [`zone_ops::DELETE_RETRY_BUDGET`] per call.
     pub async fn delete_zone(&self, zone_name: &str, server: &str) -> Result<()> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::delete_zone(&client, self.get_token().as_deref(), zone_name, server).await
     }
@@ -870,7 +971,7 @@ impl Bind9Manager {
     ///
     /// Returns an error if the HTTP request fails or the notification cannot be sent.
     pub async fn notify_zone(&self, zone_name: &str, server: &str) -> Result<()> {
-        let client = self.resolve_client().await?;
+        let client = self.resolve_client_for(server).await?;
         let server = &self.qualify_server(server);
         zone_ops::notify_zone(&client, self.get_token().as_deref(), zone_name, server).await
     }

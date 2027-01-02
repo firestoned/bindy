@@ -414,3 +414,171 @@ mod tls_transport_tests {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Per-pod transport (ADR-0034)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod per_pod_transport_tests {
+    use crate::bind9::Bind9Manager;
+    use crate::crd::{BindcarTlsConfig, CaBundleKeyRef, CaBundleSource};
+    use std::collections::HashMap;
+
+    fn ensure_crypto_provider() {
+        let _ = bindy_controller_sdk::crypto::provider().install_default();
+    }
+
+    fn tls(enabled: bool) -> BindcarTlsConfig {
+        BindcarTlsConfig {
+            enabled: Some(enabled),
+            secret_name: Some("bindcar-tls".into()),
+            ca_bundle: Some(CaBundleSource {
+                config_map_ref: Some(CaBundleKeyRef {
+                    name: "bindcar-ca".into(),
+                    key: None,
+                }),
+                secret_ref: None,
+            }),
+            server_name: None,
+            reload_interval_seconds: None,
+        }
+    }
+
+    /// 10.0.0.1 serves TLS, 10.0.0.2 plaintext, fd00::1 TLS.
+    fn transports() -> HashMap<String, bool> {
+        HashMap::from([
+            ("10.0.0.1".to_string(), true),
+            ("10.0.0.2".to_string(), false),
+            ("fd00::1".to_string(), true),
+        ])
+    }
+
+    /// The 2027-01-02 deadlock: TLS on in the spec, primaries not rolled yet.
+    /// The operator must speak plaintext to the pods that still serve it.
+    #[test]
+    fn tls_on_in_the_spec_reaches_an_unrolled_pod_over_http() {
+        ensure_crypto_provider();
+        let m = Bind9Manager::new()
+            .with_tls(Some(tls(true)))
+            .with_pod_transports(transports());
+
+        assert_eq!(m.qualify_server("10.0.0.2:8080"), "http://10.0.0.2:8080");
+        assert_eq!(m.qualify_server("10.0.0.1:8080"), "https://10.0.0.1:8080");
+    }
+
+    /// Turning TLS off: `enabled: false` with the CA kept. Pods still serving
+    /// TLS are reached over https until they roll.
+    #[test]
+    fn tls_off_in_the_spec_reaches_an_unrolled_tls_pod_over_https() {
+        ensure_crypto_provider();
+        let m = Bind9Manager::new()
+            .with_tls(Some(tls(false)))
+            .with_pod_transports(transports());
+
+        assert_eq!(m.qualify_server("10.0.0.1:8080"), "https://10.0.0.1:8080");
+        assert_eq!(m.qualify_server("10.0.0.2:8080"), "http://10.0.0.2:8080");
+    }
+
+    /// A pod the cache does not know keeps the instance's rule.
+    #[test]
+    fn an_unknown_pod_follows_the_spec() {
+        ensure_crypto_provider();
+        let on = Bind9Manager::new()
+            .with_tls(Some(tls(true)))
+            .with_pod_transports(transports());
+        let off = Bind9Manager::new().with_pod_transports(transports());
+
+        assert_eq!(on.qualify_server("10.9.9.9:8080"), "https://10.9.9.9:8080");
+        assert_eq!(off.qualify_server("10.9.9.9:8080"), "http://10.9.9.9:8080");
+    }
+
+    /// An explicit scheme still wins over the pod (ADR-0004).
+    #[test]
+    fn an_explicit_scheme_is_kept() {
+        ensure_crypto_provider();
+        let m = Bind9Manager::new().with_pod_transports(transports());
+
+        assert_eq!(
+            m.qualify_server("http://10.0.0.1:8080"),
+            "http://10.0.0.1:8080"
+        );
+        assert_eq!(
+            m.qualify_server("https://10.0.0.2:8080"),
+            "https://10.0.0.2:8080"
+        );
+    }
+
+    #[test]
+    fn an_ipv6_endpoint_is_matched_to_its_pod() {
+        ensure_crypto_provider();
+        let m = Bind9Manager::new().with_pod_transports(transports());
+
+        assert!(m.endpoint_uses_tls("[fd00::1]:8080"));
+        assert_eq!(m.qualify_server("[fd00::1]:8080"), "https://[fd00::1]:8080");
+    }
+
+    /// A plaintext pod needs no CA and no Kubernetes client, even with TLS on.
+    #[tokio::test]
+    async fn a_plaintext_pod_gets_the_plain_client_while_tls_is_on() {
+        ensure_crypto_provider();
+        let m = Bind9Manager::new()
+            .with_tls(Some(tls(true)))
+            .with_pod_transports(transports());
+
+        assert!(m.resolve_client_for("10.0.0.2:8080").await.is_ok());
+    }
+
+    /// A TLS pod with no CA anywhere in the spec fails, naming the fix; it is
+    /// never reached over plaintext.
+    #[tokio::test]
+    async fn a_tls_pod_without_a_ca_in_the_spec_fails_closed() {
+        ensure_crypto_provider();
+        let m = Bind9Manager::new().with_pod_transports(transports());
+
+        let err = m
+            .resolve_client_for("10.0.0.1:8080")
+            .await
+            .expect_err("a TLS pod without a trust anchor must fail");
+        let msg = format!("{err:#}");
+        assert!(msg.contains("caBundle"), "{msg}");
+        assert!(msg.contains("enabled: false"), "{msg}");
+    }
+
+    /// With `enabled: false` the CA bundle is still read, from the instance
+    /// namespace, for pods that serve TLS.
+    #[tokio::test]
+    async fn the_ca_is_read_for_a_tls_pod_while_tls_is_off() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        ensure_crypto_provider();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/namespaces/dns/configmaps/bindcar-ca"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": "bindcar-ca", "namespace": "dns"},
+                "data": {"other-key": "x"},
+            })))
+            .mount(&server)
+            .await;
+        let config = kube::Config::new(server.uri().parse().expect("mock server uri"));
+        let kube_client = kube::Client::try_from(config).expect("client from mock config");
+
+        let m = Bind9Manager::new_for_instance("inst".to_string(), "dns".to_string())
+            .with_tls(Some(tls(false)))
+            .with_kube_client(kube_client)
+            .with_pod_transports(transports());
+
+        let err = m
+            .resolve_client_for("10.0.0.1:8080")
+            .await
+            .expect_err("the fixture ConfigMap has no ca.crt key");
+        assert!(
+            format!("{err:#}").contains("dns/bindcar-ca has no key"),
+            "the TLS client must be built from the spec's CA: {err:#}"
+        );
+    }
+}
