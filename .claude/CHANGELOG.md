@@ -1,3 +1,27 @@
+## [2027-01-01 23:30] - Release prep v0.9.1: dependency updates, Chainguard digests, VEX and deny.toml review
+
+**Author:** Erick Bourgeois
+
+### Changed
+- `Cargo.lock`: 24 compatible updates (`cargo update`), among them anyhow 1.0.106, serde_json 1.0.158, thiserror 2.0.31, syn 3.0.15, jiff 1.2.0, cc 1.17.0, wasm-bindgen 0.2.132.
+- `docker/Dockerfile.chainguard`: wolfi-base and glibc-dynamic pinned to their current multi-arch index digests (linux/amd64 and linux/arm64).
+
+### Release
+- **Patch release** against v0.9.0: no version-line change (the release job stamps the tag). Contents since v0.9.0: the bindcar TLS patch fix and guide (#628) and the Semgrep CI fix (#627). The migration-guide section "Enabling bindcar TLS on a running cluster (bindy 0.9.1)" landed with #628.
+- **Update survey:** bindcar v0.10.0, debian:13-slim, distroless cc-debian13 and firestoned/github-actions v1.4.1 already current; no open Dependabot PRs. json-patch 6 stays out (kube needs 4); matchit 0.8.6 is held by its dependent. mkdocs-redirects stays below 1.2.3 (the properdocs hold in `docs/pyproject.toml`). `rust-version` 1.95 unchanged. A fresh chainguard build takes Wolfi `bind` 9.20.32-r0 from the unpinned `apk add`.
+- **VEX review:** `vex/bindy.openvex.json` has no statements, so nothing to remove; `make vex-validate` passes.
+- **deny.toml review:** no `ignore`, `skip` or `skip-tree` entries; `make cargo-deny` reports no unmatched or not-encountered entries (advisories, bans, licenses, sources ok). The duplicate-crate warnings are the same set as before the lockfile update.
+- **Scan findings without a statement** (grype without VEX, `ghcr.io/firestoned/bindy:v0.9.0` and `:v0.9.0-distroless`): none in the chainguard image; 58 in distroless, all Debian OS packages with no fixed version (`libssl3t64`, `libc6`, gcc-14 runtime libraries, systemd, util-linux). The distroless digest is already current, so the release build carries the same packages. No Rust crate findings.
+
+### Verification
+- slate: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cargo test --workspace --all-features` 2332 passed, 0 failed; `make cargo-deny` ok.
+
+### Impact
+- [ ] Breaking change
+- [x] Requires cluster rollout (operator image)
+- [ ] Config change only
+- [ ] Documentation only
+
 ## [2027-01-01 19:30] - Fix: enabling bindcar TLS on a running cluster; bindcar TLS guide
 
 **Author:** Erick Bourgeois
